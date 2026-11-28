@@ -18,6 +18,7 @@ import { adminStudentRoutes } from '../modules/admin-students/routes.js';
 import { bookingRoutes } from '../modules/bookings/routes.js';
 import { paymentMethodRoutes } from '../modules/payment-methods/routes.js';
 import { courseRoutes } from '../modules/courses/routes.js';
+import { instructorRoutes } from '../modules/instructors/routes.js';
 import { fileRoutes } from '../modules/files/routes.js';
 import { roundRoutes } from '../modules/rounds/routes.js';
 import { reviewRoutes } from '../modules/reviews/routes.js';
@@ -158,6 +159,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(userRoutes);
   await app.register(paymentMethodRoutes);
   await app.register(fileRoutes);
+  await app.register(instructorRoutes);
   await app.register(courseRoutes);
   await app.register(reviewRoutes);
   await app.register(roundRoutes);

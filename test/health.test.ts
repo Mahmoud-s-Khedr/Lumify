@@ -77,7 +77,10 @@ describe('running backend health and docs', () => {
     expect(openapi.body.paths['/courses/{courseId}/rounds']?.get).toMatchObject({
       description: expect.stringContaining('includeUnavailable=true'),
       parameters: expect.arrayContaining([
-        { name: 'includeUnavailable', schema: { type: 'string', enum: ['true'] } },
+        expect.objectContaining({
+          name: 'includeUnavailable',
+          schema: { type: 'string', enum: ['true'] },
+        }),
       ]),
       security: [{ bearerAuth: [] }, {}],
     });

@@ -17,6 +17,7 @@ import type { CompleteUploadInput, FileKind, UploadInput } from './schemas.js';
 const maxCourseImageBytes = 50 * 1024 * 1024;
 const maxRoundMaterialBytes = 100 * 1024 * 1024;
 const maxPaymentReceiptBytes = 10 * 1024 * 1024;
+const maxInstructorImageBytes = 2 * 1024 * 1024;
 const maxProfileAvatarBytes = 2 * 1024 * 1024;
 const maxCommunityAttachmentBytes = 20 * 1024 * 1024;
 const maxCertificateTemplateBytes = 20 * 1024 * 1024;
@@ -28,10 +29,16 @@ export type FileWithDownloadAccess = Prisma.FileGetPayload<{
 }>;
 
 export function requiresAdminUpload(kind: FileKind): boolean {
-  return kind === 'COURSE_IMAGE' || kind === 'ROUND_MATERIAL' || kind === 'CERTIFICATE_TEMPLATE';
+  return (
+    kind === 'INSTRUCTOR_IMAGE' ||
+    kind === 'COURSE_IMAGE' ||
+    kind === 'ROUND_MATERIAL' ||
+    kind === 'CERTIFICATE_TEMPLATE'
+  );
 }
 
 function directoryFor(kind: FileKind): string {
+  if (kind === 'INSTRUCTOR_IMAGE') return 'instructor-images';
   if (kind === 'CERTIFICATE_TEMPLATE') return 'certificate-templates';
   if (kind === 'COURSE_IMAGE') return 'course-images';
   if (kind === 'ROUND_MATERIAL') return 'round-materials';
@@ -41,6 +48,7 @@ function directoryFor(kind: FileKind): string {
 }
 
 function maxSizeFor(kind: FileKind): number {
+  if (kind === 'INSTRUCTOR_IMAGE') return maxInstructorImageBytes;
   if (kind === 'CERTIFICATE_TEMPLATE') return maxCertificateTemplateBytes;
   if (kind === 'COURSE_IMAGE') return maxCourseImageBytes;
   if (kind === 'ROUND_MATERIAL') return maxRoundMaterialBytes;
@@ -96,7 +104,9 @@ export async function findFileForDownload(fileId: bigint): Promise<FileWithDownl
 
 export function isPublicDownload(file: FileWithDownloadAccess): boolean {
   return (
-    file.courseImages.some((image) => !image.course.archived) || file.profileAvatarFor !== null
+    file.courseImages.some((image) => !image.course.archived) ||
+    file.profileAvatarFor !== null ||
+    file.instructorImages.length > 0
   );
 }
 

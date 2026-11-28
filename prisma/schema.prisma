@@ -138,22 +138,23 @@ model PendingRegistration {
 }
 
 model File {
-  id           BigInt   @id @default(autoincrement())
-  storageKey   String   @map("storage_key")
-  originalName String   @map("original_name")
-  mimeType     String?  @map("mime_type") @db.VarChar(255)
-  sizeBytes    BigInt?  @map("size_bytes")
-  uploadedById BigInt?  @map("uploaded_by")
-  createdAt    DateTime @default(now()) @map("created_at")
-  uploadedBy   User?    @relation("UploadedFiles", fields: [uploadedById], references: [id])
-  profileAvatarFor User? @relation("ProfileAvatar")
-  courseImages CourseImage[]
-  materials    RoundMaterial[]
-  receipts     Booking[] @relation("ReceiptFile")
-  communityMessageAttachments CommunityMessageAttachment[]
-  activeCertificateTemplate CertificateTemplate? @relation("ActiveCertificateTemplate")
+  id                            BigInt                         @id @default(autoincrement())
+  storageKey                    String                         @map("storage_key")
+  originalName                  String                         @map("original_name")
+  mimeType                      String?                        @map("mime_type") @db.VarChar(255)
+  sizeBytes                     BigInt?                        @map("size_bytes")
+  uploadedById                  BigInt?                        @map("uploaded_by")
+  createdAt                     DateTime                       @default(now()) @map("created_at")
+  uploadedBy                    User?                          @relation("UploadedFiles", fields: [uploadedById], references: [id])
+  instructorImages              Instructor[]
+  profileAvatarFor              User?                          @relation("ProfileAvatar")
+  courseImages                  CourseImage[]
+  materials                     RoundMaterial[]
+  receipts                      Booking[]                      @relation("ReceiptFile")
+  communityMessageAttachments   CommunityMessageAttachment[]
+  activeCertificateTemplate     CertificateTemplate?           @relation("ActiveCertificateTemplate")
   certificateTemplateInspection CertificateTemplateInspection?
-  generatedCertificateFor Certificate? @relation("GeneratedCertificatePdf")
+  generatedCertificateFor       Certificate?                   @relation("GeneratedCertificatePdf")
 
   @@unique([storageKey])
   @@map("files")
@@ -168,25 +169,59 @@ model PaymentMethod {
   @@map("payment_methods")
 }
 
+enum CourseType {
+  COURSE
+  CORPORATE_TRAINING
+
+  @@map("course_type")
+}
+
+model Instructor {
+  id            BigInt             @id @default(autoincrement())
+  name          String             @db.VarChar(255)
+  imageFileId   BigInt?            @map("image_file_id")
+  descriptionMd String?            @map("description_md")
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @default(now()) @updatedAt @map("updated_at")
+  imageFile     File?              @relation(fields: [imageFileId], references: [id], onDelete: SetNull)
+  courses       CourseInstructor[]
+
+  @@index([imageFileId])
+  @@map("instructors")
+}
+
+model CourseInstructor {
+  courseId     BigInt     @map("course_id")
+  instructorId BigInt     @map("instructor_id")
+  course       Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  instructor   Instructor @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+
+  @@id([courseId, instructorId])
+  @@index([instructorId])
+  @@map("course_instructors")
+}
+
 model Course {
-  id                   BigInt        @id @default(autoincrement())
-  title                String        @db.VarChar(255)
-  description          String?
-  price                Decimal       @db.Decimal(10, 2)
-  outcomes             Json?
-  skills               Json?
-  prerequisiteSkills   Json?         @map("prerequisite_skills")
-  demoVideoUrl         String?       @map("demo_video_url")
-  archived             Boolean       @default(false)
-  createdAt            DateTime      @default(now()) @map("created_at")
-  updatedAt            DateTime      @default(now()) @updatedAt @map("updated_at")
-  prerequisites        CoursePrerequisite[] @relation("CoursePrerequisiteCourse")
-  requiredFor          CoursePrerequisite[] @relation("CoursePrerequisiteRequiredCourse")
-  images               CourseImage[]
-  rounds               CourseRound[]
-  reviews              CourseReview[]
-  communityMessages    CommunityMessage[]
-  communityReadStates  CommunityReadState[]
+  type                CourseType           @default(COURSE)
+  instructors         CourseInstructor[]
+  id                  BigInt               @id @default(autoincrement())
+  title               String               @db.VarChar(255)
+  description         String?
+  price               Decimal              @db.Decimal(10, 2)
+  outcomes            Json?
+  skills              Json?
+  prerequisiteSkills  Json?                @map("prerequisite_skills")
+  demoVideoUrl        String?              @map("demo_video_url")
+  archived            Boolean              @default(false)
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @default(now()) @updatedAt @map("updated_at")
+  prerequisites       CoursePrerequisite[] @relation("CoursePrerequisiteCourse")
+  requiredFor         CoursePrerequisite[] @relation("CoursePrerequisiteRequiredCourse")
+  images              CourseImage[]
+  rounds              CourseRound[]
+  reviews             CourseReview[]
+  communityMessages   CommunityMessage[]
+  communityReadStates CommunityReadState[]
 
   @@index([archived])
   @@map("courses")

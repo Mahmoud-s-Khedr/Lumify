@@ -13,7 +13,7 @@ const font = await pdf.embedFont(StandardFonts.Helvetica);
 const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
 const italic = await pdf.embedFont(StandardFonts.HelveticaOblique);
 const navy = rgb(0.07, 0.12, 0.23);
-const slate = rgb(0.34, 0.40, 0.52);
+const slate = rgb(0.34, 0.4, 0.52);
 const gold = rgb(0.77, 0.52, 0.08);
 const paleGold = rgb(0.97, 0.94, 0.86);
 
@@ -74,7 +74,15 @@ centered('Signature / seal', 106, 13, { font: italic, color: navy });
 centered('AUTHORIZED SIGNATURE', 78, 10, { font: bold, color: slate });
 
 // A PDF button, not a text field. Lumify draws the verification QR here.
-page.drawRectangle({ x: 672, y: 63, width: 82, height: 82, color: paleGold, borderColor: gold, borderWidth: 1.2 });
+page.drawRectangle({
+  x: 672,
+  y: 63,
+  width: 82,
+  height: 82,
+  color: paleGold,
+  borderColor: gold,
+  borderWidth: 1.2,
+});
 const qrButton = form.createButton('qr_code');
 qrButton.addToPage('', page, { x: 674, y: 65, width: 78, height: 78, borderWidth: 0 });
 text('SCAN TO VERIFY', 668, 49, 7.5, { font: bold, color: slate });

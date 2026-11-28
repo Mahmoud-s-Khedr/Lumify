@@ -4,15 +4,23 @@ import { calculateRoundState, courseAccessStatuses } from '../../common/business
 import { utcCalendarToday } from '../../common/dates/calendar.js';
 import { AppError } from '../../common/errors/app-error.js';
 import { prisma } from '../../infrastructure/database/prisma.js';
+import { courseInstructorInclude } from '../instructors/service.js';
 import type { StudentCoursesQuery } from './schemas.js';
+
+const courseSummarySelect = {
+  id: true,
+  title: true,
+  type: true,
+  instructors: courseInstructorInclude,
+} as const;
+type CourseSummary = Prisma.CourseGetPayload<{ select: typeof courseSummarySelect }>;
 
 const studentCourseInclude = {
   round: {
     include: {
       course: {
         select: {
-          id: true,
-          title: true,
+          ...courseSummarySelect,
           images: {
             include: { file: true },
             orderBy: { sortOrder: 'asc' as const },
@@ -31,7 +39,7 @@ const studentCourseInclude = {
 } satisfies Prisma.BookingInclude;
 
 const studentRoundInclude = {
-  course: { select: { id: true, title: true, description: true } },
+  course: { select: { ...courseSummarySelect, description: true } },
   schedules: { orderBy: { weekday: 'asc' as const } },
   occurrences: { orderBy: { startAt: 'asc' as const } },
   sessions: {
@@ -51,7 +59,7 @@ type DashboardBooking = {
     id: bigint;
     startDate: Date;
     endDate: Date;
-    course: { id: bigint; title: string };
+    course: CourseSummary;
     sessions: Array<{ id: bigint; title: string; sessionDate: Date }>;
   };
 };
@@ -60,10 +68,10 @@ export type StudentDashboard = {
   user: { name: string };
   bookings: DashboardBooking[];
   courses: Prisma.CourseGetPayload<{
-    include: { images: { include: { file: true } } };
+    include: { images: { include: { file: true } }; instructors: typeof courseInstructorInclude };
   }>[];
   recordings: Prisma.SessionGetPayload<{
-    include: { round: { include: { course: { select: { id: true; title: true } } } } };
+    include: { round: { include: { course: { select: typeof courseSummarySelect } } } };
   }>[];
   today: Date;
 };
@@ -171,7 +179,7 @@ export async function getStudentDashboard(studentId: bigint): Promise<StudentDas
       include: {
         round: {
           include: {
-            course: { select: { id: true, title: true } },
+            course: { select: courseSummarySelect },
             sessions: {
               where: { sessionDate: { gt: now } },
               orderBy: { sessionDate: 'asc' },
@@ -186,7 +194,10 @@ export async function getStudentDashboard(studentId: bigint): Promise<StudentDas
         archived: false,
         rounds: { none: { bookings: { some: { studentId, status: 'CONFIRMED' } } } },
       },
-      include: { images: { include: { file: true }, orderBy: { sortOrder: 'asc' } } },
+      include: {
+        instructors: courseInstructorInclude,
+        images: { include: { file: true }, orderBy: { sortOrder: 'asc' } },
+      },
       orderBy: { createdAt: 'desc' },
       take: 4,
     }),
@@ -196,7 +207,7 @@ export async function getStudentDashboard(studentId: bigint): Promise<StudentDas
         sessionDate: { lt: now },
         round: { bookings: { some: { studentId, status: 'CONFIRMED' } } },
       },
-      include: { round: { include: { course: { select: { id: true, title: true } } } } },
+      include: { round: { include: { course: { select: courseSummarySelect } } } },
       orderBy: { sessionDate: 'desc' },
       take: 3,
     }),

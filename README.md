@@ -1,6 +1,6 @@
 # Lumify Backend
 
-Backend for Lumify, a single-instructor course platform. It supports student authentication and
+Backend for Lumify, a course and corporate-training platform with independent instructor profiles. It supports student authentication and
 profiles, course rounds, manual payment review, protected course delivery, recorded sessions, and
 cancellation processing.
 

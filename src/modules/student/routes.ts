@@ -4,6 +4,7 @@ import { requireUser } from '../../common/authorization/auth.js';
 import { zodSchema } from '../../common/documentation/zod-schema.js';
 import { AppError } from '../../common/errors/app-error.js';
 import { parseRequest } from '../../common/validation/request.js';
+import { courseProfileProperties } from '../instructors/schemas.js';
 import { publicStudentCourse, publicStudentDashboard, publicStudentRound } from './presenter.js';
 import { studentCoursesQuerySchema, studentRoundParamsSchema } from './schemas.js';
 import { findStudentRound, getStudentDashboard, listStudentCourses } from './service.js';
@@ -84,6 +85,8 @@ const studentCoursesResponseSchema = {
         type: 'object',
         additionalProperties: false,
         required: [
+          'type',
+          'instructors',
           'courseId',
           'title',
           'image',
@@ -95,6 +98,7 @@ const studentCoursesResponseSchema = {
           'recordingCount',
         ],
         properties: {
+          ...courseProfileProperties,
           courseId: { type: 'string' },
           title: { type: 'string' },
           image: { allOf: [fileSchema], nullable: true },
@@ -128,10 +132,11 @@ const studentRoundResponseSchema = {
     course: {
       type: 'object',
       additionalProperties: false,
-      required: ['id', 'title', 'description'],
+      required: ['id', 'title', 'description', 'type', 'instructors'],
       properties: {
         id: { type: 'string' },
         title: { type: 'string' },
+        ...courseProfileProperties,
         description: { type: 'string', nullable: true },
       },
     },
@@ -185,6 +190,8 @@ const dashboardResponseSchema = {
         additionalProperties: false,
         required: [
           'roundId',
+          'type',
+          'instructors',
           'courseId',
           'courseTitle',
           'startDate',
@@ -194,6 +201,7 @@ const dashboardResponseSchema = {
         ],
         properties: {
           roundId: { type: 'string' },
+          ...courseProfileProperties,
           courseId: { type: 'string' },
           courseTitle: { type: 'string' },
           startDate: { type: 'string', format: 'date' },
@@ -208,10 +216,11 @@ const dashboardResponseSchema = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['id', 'title', 'price', 'images'],
+        required: ['id', 'title', 'price', 'images', 'type', 'instructors'],
         properties: {
           id: { type: 'string' },
           title: { type: 'string' },
+          ...courseProfileProperties,
           price: { type: 'string' },
           images: { type: 'array', items: fileSchema },
         },
@@ -237,8 +246,12 @@ const dashboardResponseSchema = {
               course: {
                 type: 'object',
                 additionalProperties: false,
-                required: ['id', 'title'],
-                properties: { id: { type: 'string' }, title: { type: 'string' } },
+                required: ['id', 'title', 'type', 'instructors'],
+                properties: {
+                  ...courseProfileProperties,
+                  id: { type: 'string' },
+                  title: { type: 'string' },
+                },
               },
             },
           },

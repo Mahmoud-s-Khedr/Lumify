@@ -61,9 +61,7 @@ export function publicBooking(booking: BookingWithDetails, confirmedBooked: numb
       emptySeats,
       scheduleMode: booking.round.scheduleMode,
       schedules:
-        booking.round.scheduleMode === 'WEEKLY'
-          ? booking.round.schedules.map(publicSchedule)
-          : [],
+        booking.round.scheduleMode === 'WEEKLY' ? booking.round.schedules.map(publicSchedule) : [],
       occurrences:
         booking.round.scheduleMode === 'CUSTOM'
           ? booking.round.occurrences.map(publicOccurrence)

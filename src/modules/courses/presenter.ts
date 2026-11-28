@@ -1,3 +1,4 @@
+import { publicInstructor } from '../instructors/presenter.js';
 import { publicFile } from '../files/presenter.js';
 import type { CourseRating, CourseWithImages } from './service.js';
 
@@ -8,6 +9,8 @@ export function publicCourse(
   return {
     id: course.id.toString(),
     title: course.title,
+    type: course.type,
+    instructors: course.instructors.map(({ instructor }) => publicInstructor(instructor)),
     description: course.description,
     price: course.price.toString(),
     outcomes: course.outcomes,

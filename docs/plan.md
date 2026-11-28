@@ -1,6 +1,6 @@
 # Lumify Backend — Final Implementation Plan
 
-This plan treats Lumify as a **single-instructor course platform**. The backend covers authentication, profiles, course/round management, manual booking/payment approval, course access, materials, and sessions. Those are the mandatory workflows defined by the SRS.
+Lumify supports **course and corporate-training types with multiple instructor profiles**. The backend covers authentication, profiles, course/round management, manual booking/payment approval, course access, materials, and sessions. Those are the mandatory workflows defined by the SRS.
 
 ## 1. Final stack
 
@@ -752,7 +752,7 @@ Exercise complete HTTP requests through Fastify.
 Added focused unit coverage for capacity calculation, round-state boundaries, booking transitions,
 and cancellation access. Added PostgreSQL-backed HTTP journeys for protected join details,
 historical sessions, session administration, cancellation access, cancellation completion, and the
-started-round booking guard. Added a database-backed readiness endpoint, trusted-proxy
+UTC end-date booking guard (upcoming and ongoing rounds remain bookable through the end date). Added a database-backed readiness endpoint, trusted-proxy
 configuration, a non-root production image, and production container hardening. The complete
 format, lint, build, and test gates pass.
 

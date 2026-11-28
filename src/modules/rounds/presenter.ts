@@ -50,8 +50,7 @@ export function publicRound(round: RoundWithDetails) {
             )
             .map(publicSchedule)
         : [],
-    occurrences:
-      round.scheduleMode === 'CUSTOM' ? round.occurrences.map(publicOccurrence) : [],
+    occurrences: round.scheduleMode === 'CUSTOM' ? round.occurrences.map(publicOccurrence) : [],
     createdAt: round.createdAt.toISOString(),
     updatedAt: round.updatedAt.toISOString(),
   };

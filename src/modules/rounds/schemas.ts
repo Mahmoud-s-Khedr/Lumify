@@ -22,11 +22,13 @@ const scheduleFieldsSchema = z.object({
   startTime: timeSchema,
   endTime: timeSchema,
 });
-export const scheduleValuesSchema = scheduleFieldsSchema
-  .refine((value) => value.startTime !== value.endTime, {
+export const scheduleValuesSchema = scheduleFieldsSchema.refine(
+  (value) => value.startTime !== value.endTime,
+  {
     message: 'The end time must differ from the start time.',
     path: ['endTime'],
-  });
+  },
+);
 const utcTimestampSchema = z
   .string()
   .datetime({ offset: false })

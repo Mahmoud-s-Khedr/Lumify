@@ -1,5 +1,6 @@
 import { calculateRoundState } from '../../common/business/bookings.js';
 import { utcCalendarToday } from '../../common/dates/calendar.js';
+import { publicInstructor } from '../instructors/presenter.js';
 import { publicFile } from '../files/presenter.js';
 import type { StudentCourseBooking, StudentDashboard, StudentRound } from './service.js';
 
@@ -54,6 +55,10 @@ export function publicStudentCourse(booking: StudentCourseBooking, state: string
   return {
     courseId: booking.round.course.id.toString(),
     title: booking.round.course.title,
+    type: booking.round.course.type,
+    instructors: booking.round.course.instructors.map(({ instructor }) =>
+      publicInstructor(instructor),
+    ),
     image: image ? publicFile(image) : null,
     roundId: booking.round.id.toString(),
     startDate: dateOnly(booking.round.startDate),
@@ -69,6 +74,8 @@ export function publicStudentRound(round: StudentRound) {
     course: {
       id: round.course.id.toString(),
       title: round.course.title,
+      type: round.course.type,
+      instructors: round.course.instructors.map(({ instructor }) => publicInstructor(instructor)),
       description: round.course.description,
     },
     round: {
@@ -78,8 +85,7 @@ export function publicStudentRound(round: StudentRound) {
       state: calculateRoundState(round, utcCalendarToday()),
       scheduleMode: round.scheduleMode,
       schedules: round.scheduleMode === 'WEEKLY' ? round.schedules.map(publicSchedule) : [],
-      occurrences:
-        round.scheduleMode === 'CUSTOM' ? round.occurrences.map(publicOccurrence) : [],
+      occurrences: round.scheduleMode === 'CUSTOM' ? round.occurrences.map(publicOccurrence) : [],
     },
     sessions: round.sessions.map((session) => ({
       id: session.id.toString(),
@@ -98,6 +104,10 @@ export function publicStudentDashboard(dashboard: StudentDashboard) {
       roundId: booking.round.id.toString(),
       courseId: booking.round.course.id.toString(),
       courseTitle: booking.round.course.title,
+      type: booking.round.course.type,
+      instructors: booking.round.course.instructors.map(({ instructor }) =>
+        publicInstructor(instructor),
+      ),
       startDate: dateOnly(booking.round.startDate),
       endDate: dateOnly(booking.round.endDate),
       state: calculateRoundState(booking.round, dashboard.today),
@@ -106,6 +116,8 @@ export function publicStudentDashboard(dashboard: StudentDashboard) {
     recommendedCourses: dashboard.courses.map((course) => ({
       id: course.id.toString(),
       title: course.title,
+      type: course.type,
+      instructors: course.instructors.map(({ instructor }) => publicInstructor(instructor)),
       price: course.price.toFixed(2),
       images: course.images.map((image) => publicFile(image.file)),
     })),
@@ -119,6 +131,10 @@ export function publicStudentDashboard(dashboard: StudentDashboard) {
         course: {
           id: recording.round.course.id.toString(),
           title: recording.round.course.title,
+          type: recording.round.course.type,
+          instructors: recording.round.course.instructors.map(({ instructor }) =>
+            publicInstructor(instructor),
+          ),
         },
       },
     })),

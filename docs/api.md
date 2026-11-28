@@ -112,19 +112,52 @@ includes every enrollment state; use `status=CONFIRMED` for the active class ros
 
 | Method | Path | Access | Body / purpose |
 | --- | --- | --- | --- |
-| POST | `/files/uploads` | Authenticated for receipts, avatars, and community attachments; Admin for course images/materials | Create a signed upload URL. `COURSE_IMAGE` permits JPEG, PNG, WebP, MP4, WebM, and MOV, up to 50 MB. `COMMUNITY_ATTACHMENT` permits JPEG, PNG, GIF, WebP, PDF, TXT, DOC/DOCX, XLS/XLSX, and PPT/PPTX, up to 20 MB. |
+| POST | `/files/uploads` | Authenticated for receipts, avatars, and community attachments; Admin for course images/materials, instructor images, and certificate templates | Create a signed upload URL. `INSTRUCTOR_IMAGE` permits JPEG, PNG, and WebP up to 2 MiB under `instructor-images/`. `COURSE_IMAGE` permits JPEG, PNG, WebP, MP4, WebM, and MOV, up to 50 MB. `COMMUNITY_ATTACHMENT` permits JPEG, PNG, GIF, WebP, PDF, TXT, DOC/DOCX, XLS/XLSX, and PPT/PPTX, up to 20 MB. |
 | POST | `/files/uploads/complete` | Same as upload | Persist a completed upload. Community files use the private `community-attachments/` key prefix. |
-| GET | `/files/:id/download` | Public for images of active courses and attached profile avatars; otherwise authorized | Community attachments are available to their uploader/admin and currently confirmed community members while the message remains visible. |
+| GET | `/files/:id/download` | Public for images of active courses, attached profile avatars, and attached instructor images; otherwise authorized | Community attachments are available to their uploader/admin and currently confirmed community members while the message remains visible. |
+
+## Instructor profiles
+
+Instructor profiles are independent of login accounts. Only `name` is required: it is trimmed,
+nonempty, and at most 255 characters. Duplicate names are allowed. `imageFileId` and `descriptionMd`
+are optional and default to null. Markdown is stored unchanged for frontend rendering.
+
+| Method | Path | Access | Body / purpose |
+| --- | --- | --- | --- |
+| POST | `/admin/instructors` | Admin | Create `{ name, imageFileId?, descriptionMd? }`; return `201` with `{ instructor }`. |
+| GET | `/admin/instructors` | Admin | Case-insensitive name search with `q?`; `page?` defaults to 1, `pageSize?` defaults to 20 (max 100). Return `{ instructors, pagination: { page, pageSize, total } }`, newest first, then descending ID. |
+| GET | `/admin/instructors/:id` | Admin | Return `{ instructor }`, or `404 INSTRUCTOR_NOT_FOUND`. |
+| PATCH | `/admin/instructors/:id` | Admin | Update supplied fields; omission preserves values, null clears image or biography. Empty updates return `400`. |
+| DELETE | `/admin/instructors/:id` | Admin | Atomically delete profile and course assignments; return `204`, or `404`. Courses remain valid. |
+
+Every profile contains string `id`, `name`, nullable `descriptionMd`, nullable `image` using the
+standard file object, `createdAt`, and `updatedAt`. Image assignment requires a completed
+`INSTRUCTOR_IMAGE` upload owned by the current administrator, with a supported MIME type, the
+`instructor-images/` prefix, and a positive size no greater than 2 MiB. Attached images allow
+anonymous download. Replacing/clearing an image or deleting a profile detaches it without deleting
+the file or stored object; detached images follow existing authenticated file-access rules.
 
 ## Courses
 
 | Method | Path | Access | Body / purpose |
 | --- | --- | --- | --- |
-| GET | `/courses` | Public; Admin when `archived=true` or `archived=null` | List published courses by default. Query: `q?`, `page?` (default `1`), `pageSize?` (default `20`, max `100`), `minRating?` (1–5), `sort=rating_desc\|rating_asc`, and `archived=true\|false\|null`. `true` returns archived courses (admin only); `false` or omitted returns published courses (public); the literal query value `null` returns all courses (admin only). Course results include approved-review `averageRating` (or `null`) and `reviewCount`. |
+| GET | `/courses` | Public; Admin when `archived=true` or `archived=null` | List published courses by default. Query: `q?`, `page?` (default `1`), `pageSize?` (default `20`, max `100`), `type=COURSE\|CORPORATE_TRAINING`, `instructorId?`, `minRating?` (1–5), `sort=rating_desc\|rating_asc`, and `archived=true\|false\|null`. `true` returns archived courses (admin only); `false` or omitted returns published courses (public); the literal query value `null` returns all courses (admin only). Course results include approved-review `averageRating` (or `null`) and `reviewCount`. |
 | GET | `/courses/:id` | Public for active courses; Admin for archived | Get course details, including approved-review rating summary. |
-| POST | `/courses` | Admin | Create a course. Required: `{ title, price }`; optional: `description`, `outcomes`, `skills`, `prerequisiteSkills`, `prerequisiteCourseIds`, `demoVideoUrl`, `imageFileIds`. `prerequisiteCourseIds` is an array of course IDs and replaces the full prerequisite set when supplied to `PATCH /courses/:id`. |
+| POST | `/courses` | Admin | Create a course. Required: `{ title, price }`; optional: `type`, `instructorIds`, `description`, `outcomes`, `skills`, `prerequisiteSkills`, `prerequisiteCourseIds`, `demoVideoUrl`, `imageFileIds`. `prerequisiteCourseIds` is an array of course IDs and replaces the full prerequisite set when supplied to `PATCH /courses/:id`. |
 | PATCH | `/courses/:id` | Admin | Update one or more create fields, plus `archived`. |
 | DELETE | `/courses/:id` | Admin | Delete a course with no rounds or retained community history. Courses with rounds or community history must be archived instead. |
+
+Course responses include `type` (`COURSE` by default for existing and new courses) and full
+`instructors` profiles sorted by ascending instructor ID. Corporate training uses the same fields,
+rounds, booking, and payment workflow. Creation without `instructorIds` produces `instructors: []`.
+PATCH omission preserves assignments; an array replaces all assignments and `[]` clears them.
+Duplicate or missing instructor IDs return `400`; validation and writes are atomic with course
+changes. Deleting the last instructor leaves an empty assignment list. Catalogue type and instructor
+filters combine with search, rating, and archive filters before pagination.
+
+The same `type` and `instructors` fields appear on `/student/courses` entries, inside `course` on
+`/student/rounds/:id`, on dashboard `myRounds` and `recommendedCourses` entries, and inside
+`recentRecordings[].round.course`.
 
 ## Rounds and timetables
 
@@ -132,7 +165,7 @@ Rounds have a `scheduleMode`: `WEEKLY` (the default for existing and newly creat
 
 | Method | Path | Access | Body / purpose |
 | --- | --- | --- | --- |
-| GET | `/courses/:courseId/rounds` | Public for active courses; Admin for archived | List only upcoming, non-full rounds. Each round includes `confirmedBooked`, `emptySeats`, and `availability` (`AVAILABLE` or `FULL`). Admins may use `includeUnavailable=true` to list every round. |
+| GET | `/courses/:courseId/rounds` | Public for active courses; Admin for archived | List upcoming and ongoing rounds with available seats through the end date, inclusive (UTC calendar dates). Each round includes `confirmedBooked`, `emptySeats`, and `availability` (`AVAILABLE` or `FULL`). Admins may use `includeUnavailable=true` to list every round. |
 | GET | `/rounds/:id` | Public for active courses; Admin for archived | Get a round and its active timetable, capacity counts, and availability. |
 | POST | `/courses/:courseId/rounds` | Admin | Create a weekly round with `{ startDate, endDate, capacity, scheduleMode?: "WEEKLY", schedules? }`, or a custom round with `{ startDate, endDate, capacity, scheduleMode: "CUSTOM", occurrences? }`. |
 | PATCH | `/rounds/:id` | Admin | Update one or more of `{ startDate, endDate, capacity }`. Dates cannot change after bookings exist. |
@@ -199,7 +232,7 @@ students. Archived communities are fully read-only: both sending and deleting me
 
 | Method | Path | Access | Body / purpose |
 | --- | --- | --- | --- |
-| POST | `/rounds/:id/bookings` | Student | Book an upcoming available round. The student's profile must have a phone number. |
+| POST | `/rounds/:id/bookings` | Student | Book an upcoming or ongoing available round through its end date, inclusive (UTC calendar dates). Finished rounds return `409 ROUND_FINISHED`. The student's profile must have a phone number. |
 | POST | `/bookings/:id/payment` | Student owner | Submit or resubmit manual-payment evidence: `{ paymentMethodKey, receiptFileId, transactionReference? }`. Set `transactionReference` to `null` or omit it to clear it. The receipt must be the student's completed `PAYMENT_RECEIPT` upload. Booking owner/admin payloads include it. |
 | GET | `/bookings` | Student | List the current student's bookings. Optional query: `bookingState=PENDING|REJECTED|CANCELLED` and `roundState=UPCOMING|IN_PROGRESS|FINISHED`. |
 | GET | `/admin/bookings` | Admin | List bookings for review. Optional query: `bookingState=PENDING|REJECTED|CANCELLED`. |
@@ -208,6 +241,11 @@ students. Archived communities are fully read-only: both sending and deleting me
 | POST | `/bookings/:id/cancellation` | Student owner | Cancel a pending booking immediately, or request cancellation of a confirmed booking that is upcoming or has fewer than two sessions in progress: `{ reason }`. |
 | GET | `/admin/cancellations` | Admin | List cancellation requests awaiting external refund. |
 | POST | `/admin/bookings/:id/cancellation/complete` | Admin | Resolve a cancellation request. Body `{ decision?: COMPLETE\|REJECT, adminNote? }`; `COMPLETE` is the default and marks an externally refunded booking `CANCELLED`, while `REJECT` restores it to `CONFIRMED`. |
+
+Booking retains phone, archive, duplicate-booking, and confirmed-seat capacity checks. Pending
+requests do not consume seats. Prices remain snapshots of the price at booking, with no late-entry
+prorating. Manual review can still approve a pending payment after the round ends, subject to the
+existing review and capacity policy. Approval grants the usual course and historical material access.
 
 ## Booking states
 

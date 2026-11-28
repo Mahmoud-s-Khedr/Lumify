@@ -2,7 +2,10 @@ import { z } from 'zod';
 
 const idSchema = z.string().regex(/^\d+$/);
 const stringListSchema = z.array(z.string().trim().min(1).max(255)).max(100);
+export const courseTypeSchema = z.enum(['COURSE', 'CORPORATE_TRAINING']);
 const courseValuesSchema = z.object({
+  type: courseTypeSchema.optional(),
+  instructorIds: z.array(idSchema).optional(),
   title: z.string().trim().min(1).max(255),
   description: z.string().trim().min(1).nullable().optional(),
   price: z.coerce.number().finite().min(0).max(99_999_999.99),
@@ -21,6 +24,8 @@ export const updateCourseSchema = courseValuesSchema
   .refine((value) => Object.keys(value).length > 0, 'At least one course field is required.');
 export const courseParamsSchema = z.object({ id: idSchema });
 export const listCoursesSchema = z.object({
+  type: courseTypeSchema.optional(),
+  instructorId: idSchema.optional(),
   q: z.string().trim().min(1).max(255).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),

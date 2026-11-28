@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "type": "module",
   "private": true,
-  "description": "Lumify single-instructor course platform backend",
+  "description": "Lumify course and corporate-training platform backend",
   "engines": {
     "node": ">=20.18.0"
   },

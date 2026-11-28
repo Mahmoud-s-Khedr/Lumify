@@ -130,6 +130,103 @@ describe('Phase 5 booking and manual-payment journeys', () => {
     return completed.body.file.id;
   }
 
+  it('books upcoming, start-day, ongoing, and end-day rounds and rejects finished rounds', async () => {
+    const student = await createUser('boundaries@example.com');
+    const headers = await login(student);
+    const { course } = await createCourseAndRound();
+    const accepted: string[] = [];
+    for (const [start, end, expected] of [
+      [2, 10, 201],
+      [0, 10, 201],
+      [-5, 5, 201],
+      [-5, 0, 201],
+      [-5, -1, 409],
+    ] as const) {
+      const round = await prisma.courseRound.create({
+        data: {
+          courseId: course.id,
+          startDate: dateOffset(start),
+          endDate: dateOffset(end),
+          capacity: 1,
+        },
+      });
+      const response = await api(`/rounds/${round.id}/bookings`, { method: 'POST', headers });
+      expect(response.status).toBe(expected);
+      if (expected === 409) expect(response.body).toMatchObject({ error: 'ROUND_FINISHED' });
+      else accepted.push(String(round.id));
+    }
+    const list = await api<{ rounds: Array<{ id: string }> }>(`/courses/${course.id}/rounds`);
+    expect(list.body.rounds.map((round) => round.id)).toEqual(expect.arrayContaining(accepted));
+    expect(list.body.rounds).toHaveLength(5); // Includes the original upcoming round.
+  });
+
+  it('keeps full and archived ongoing rounds unavailable and preserves admin discovery', async () => {
+    const admin = await createUser('discovery-admin@example.com', { role: 'ADMIN' });
+    const student = await createUser('discovery-student@example.com');
+    const other = await createUser('discovery-other@example.com');
+    const [adminHeaders, headers] = await Promise.all([login(admin), login(student)]);
+    const { course, round } = await createCourseAndRound(1);
+    await prisma.courseRound.update({
+      where: { id: round.id },
+      data: { startDate: dateOffset(-5) },
+    });
+    await prisma.booking.create({
+      data: { studentId: other.id, roundId: round.id, price: 1000, status: 'CONFIRMED' },
+    });
+    expect(
+      (await api(`/rounds/${round.id}/bookings`, { method: 'POST', headers })).body,
+    ).toMatchObject({ error: 'ROUND_FULL' });
+    const available = await api<{ rounds: unknown[] }>(`/courses/${course.id}/rounds`);
+    expect(available.body.rounds).toEqual([]);
+    expect(
+      (await api(`/courses/${course.id}/rounds?includeUnavailable=true`, { headers })).status,
+    ).toBe(403);
+    const all = await api<{ rounds: Array<{ id: string }> }>(
+      `/courses/${course.id}/rounds?includeUnavailable=true`,
+      { headers: adminHeaders },
+    );
+    expect(all.body.rounds.map((item) => item.id)).toEqual([String(round.id)]);
+    await prisma.course.update({ where: { id: course.id }, data: { archived: true } });
+    expect(
+      (await api(`/rounds/${round.id}/bookings`, { method: 'POST', headers })).body,
+    ).toMatchObject({ error: 'COURSE_ARCHIVED' });
+    expect((await api(`/courses/${course.id}/rounds`)).status).toBe(401);
+  });
+
+  it('reviews late enrollment after the round ends and preserves its original price and course access', async () => {
+    const admin = await createUser('late-admin@example.com', { role: 'ADMIN' });
+    const student = await createUser('late-student@example.com');
+    const [adminHeaders, studentHeaders] = await Promise.all([login(admin), login(student)]);
+    const { course, round } = await createCourseAndRound(1);
+    await prisma.courseRound.update({
+      where: { id: round.id },
+      data: { startDate: dateOffset(-5), endDate: dateOffset(0) },
+    });
+    const created = await api<{ booking: PublicBooking }>(`/rounds/${round.id}/bookings`, {
+      method: 'POST',
+      headers: studentHeaders,
+    });
+    expect(created.status).toBe(201);
+    await prisma.booking.update({
+      where: { id: BigInt(created.body.booking.id) },
+      data: { status: 'PENDING_REVIEW' },
+    });
+    await prisma.course.update({
+      where: { id: course.id },
+      data: { price: 2000, type: 'CORPORATE_TRAINING' },
+    });
+    await prisma.courseRound.update({ where: { id: round.id }, data: { endDate: dateOffset(-1) } });
+    const approved = await api<{ booking: PublicBooking }>(
+      `/admin/bookings/${created.body.booking.id}/approve`,
+      { method: 'POST', headers: adminHeaders, body: JSON.stringify({}) },
+    );
+    expect(approved.status).toBe(200);
+    expect(approved.body.booking).toMatchObject({ price: '1000.00', status: 'CONFIRMED' });
+    expect((await api(`/student/rounds/${round.id}`, { headers: studentHeaders })).status).toBe(
+      200,
+    );
+  });
+
   it('enforces booking rules while pending requests do not consume capacity', async () => {
     const [admin, studentA, studentB, studentC, studentWithoutPhone] = await Promise.all([
       createUser('admin@example.com', { role: 'ADMIN' }),
@@ -160,8 +257,7 @@ describe('Phase 5 booking and manual-payment journeys', () => {
       method: 'POST',
       headers: studentAHeaders,
     });
-    expect(startedBooking.status).toBe(409);
-    expect(startedBooking.body).toMatchObject({ error: 'ROUND_ALREADY_STARTED' });
+    expect(startedBooking.status).toBe(201);
 
     const capacityBeforeEnrollment = await api<{ round: { capacity: number } }>(
       `/rounds/${round.id.toString()}`,
@@ -529,7 +625,7 @@ describe('Phase 5 booking and manual-payment journeys', () => {
     const simultaneousRound = await prisma.courseRound.create({
       data: {
         courseId: course.id,
-        startDate: dateOffset(10),
+        startDate: dateOffset(-10),
         endDate: dateOffset(40),
         capacity: 1,
       },

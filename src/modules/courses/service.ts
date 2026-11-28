@@ -2,12 +2,14 @@ import { type File, Prisma } from '@prisma/client';
 
 import { AppError } from '../../common/errors/app-error.js';
 import { prisma } from '../../infrastructure/database/prisma.js';
+import { courseInstructorInclude } from '../instructors/service.js';
 import { courseMediaMimeTypes } from '../files/schemas.js';
 import type { CreateCourseInput, ListCoursesQuery, UpdateCourseInput } from './schemas.js';
 
 const courseMediaMimeTypeSet = new Set<string>(courseMediaMimeTypes);
 
 export const courseInclude = {
+  instructors: courseInstructorInclude,
   images: { include: { file: true }, orderBy: { sortOrder: 'asc' as const } },
   prerequisites: {
     select: { prerequisiteCourseId: true },
@@ -99,6 +101,19 @@ async function ensureValidPrerequisites(
     throw new AppError(400, 'Course prerequisites cannot contain a cycle.', 'INVALID_PREREQUISITE');
 }
 
+async function validateInstructors(tx: Prisma.TransactionClient, ids: bigint[] | undefined) {
+  if (ids === undefined) return;
+  if (new Set(ids).size !== ids.length)
+    throw new AppError(
+      400,
+      'Instructor assignments cannot contain duplicates.',
+      'DUPLICATE_INSTRUCTOR',
+    );
+  const count = await tx.instructor.count({ where: { id: { in: ids } } });
+  if (count !== ids.length)
+    throw new AppError(400, 'Each assigned instructor must exist.', 'INVALID_INSTRUCTOR');
+}
+
 async function validateImageFiles(
   imageFileIds: string[] | undefined,
   userId: bigint,
@@ -139,7 +154,14 @@ function matchesSearch(course: CourseWithImages, query: string): boolean {
 
 export async function listCourses(query: ListCoursesQuery) {
   const courses = await prisma.course.findMany({
-    where: query.archived === 'null' ? {} : { archived: query.archived === 'true' },
+    where: {
+      ...(query.archived === 'null' ? {} : { archived: query.archived === 'true' }),
+      type: query.type,
+      instructors:
+        query.instructorId === undefined
+          ? undefined
+          : { some: { instructorId: BigInt(query.instructorId) } },
+    },
     include: courseInclude,
     orderBy: { createdAt: 'desc' },
   });
@@ -186,11 +208,18 @@ export async function createCourse(
   uploaderId: bigint,
 ): Promise<CourseWithImages> {
   const prerequisiteCourseIds = input.prerequisiteCourseIds?.map(BigInt);
+  const instructorIds = input.instructorIds?.map(BigInt);
   await validateImageFiles(input.imageFileIds, uploaderId);
   return withSerializableTransaction(async (tx) => {
+    await validateInstructors(tx, instructorIds);
     await ensureValidPrerequisites(tx, undefined, prerequisiteCourseIds);
     return tx.course.create({
       data: {
+        type: input.type,
+        instructors:
+          instructorIds === undefined
+            ? undefined
+            : { create: instructorIds.map((instructorId) => ({ instructorId })) },
         title: input.title,
         description: input.description,
         price: input.price,
@@ -218,15 +247,22 @@ export async function updateCourse(
   uploaderId: bigint,
 ): Promise<CourseWithImages> {
   const prerequisiteCourseIds = input.prerequisiteCourseIds?.map(BigInt);
+  const instructorIds = input.instructorIds?.map(BigInt);
   await validateImageFiles(input.imageFileIds, uploaderId);
   return withSerializableTransaction(async (tx) => {
     const exists = await tx.course.findUnique({ where: { id: courseId }, select: { id: true } });
     if (!exists) throw new AppError(404, 'Course was not found.', 'COURSE_NOT_FOUND');
+    await validateInstructors(tx, instructorIds);
     await ensureValidPrerequisites(tx, courseId, prerequisiteCourseIds);
     if (input.imageFileIds !== undefined) await tx.courseImage.deleteMany({ where: { courseId } });
     return tx.course.update({
       where: { id: courseId },
       data: {
+        type: input.type,
+        instructors:
+          instructorIds === undefined
+            ? undefined
+            : { deleteMany: {}, create: instructorIds.map((instructorId) => ({ instructorId })) },
         title: input.title,
         description: input.description,
         price: input.price,
@@ -275,13 +311,18 @@ export async function deleteCourse(courseId: bigint): Promise<File[]> {
     for (const image of course.images) {
       const references = await tx.file.findUnique({
         where: { id: image.fileId },
-        include: { _count: { select: { courseImages: true, materials: true, receipts: true } } },
+        include: {
+          _count: {
+            select: { courseImages: true, materials: true, receipts: true, instructorImages: true },
+          },
+        },
       });
       if (
         references &&
         references._count.courseImages +
           references._count.materials +
-          references._count.receipts ===
+          references._count.receipts +
+          references._count.instructorImages ===
           0
       ) {
         deletable.push(image.file);

@@ -33,6 +33,11 @@ const materialMimeTypeSchema = z
 
 export const uploadSchema = z.discriminatedUnion('kind', [
   z.object({
+    kind: z.literal('INSTRUCTOR_IMAGE'),
+    originalName: originalNameSchema,
+    mimeType: z.enum(imageMimeTypes),
+  }),
+  z.object({
     kind: z.literal('CERTIFICATE_TEMPLATE'),
     originalName: originalNameSchema,
     mimeType: z.literal('application/pdf'),
@@ -65,6 +70,12 @@ export const uploadSchema = z.discriminatedUnion('kind', [
 ]);
 
 export const completeSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('INSTRUCTOR_IMAGE'),
+    originalName: originalNameSchema,
+    mimeType: z.enum(imageMimeTypes),
+    storageKey: z.string().regex(/^instructor-images\/[0-9a-f-]{36}$/),
+  }),
   z.object({
     kind: z.literal('CERTIFICATE_TEMPLATE'),
     originalName: originalNameSchema,

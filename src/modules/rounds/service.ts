@@ -86,11 +86,7 @@ function requireNoWeeklyOverlap(schedules: WeeklySchedulePeriod[]): void {
           intervalsOverlap(left, { start: right.start + shift, end: right.end + shift }),
         )
       )
-        throw new AppError(
-          409,
-          'Weekly schedule entries cannot overlap.',
-          'OVERLAPPING_SCHEDULE',
-        );
+        throw new AppError(409, 'Weekly schedule entries cannot overlap.', 'OVERLAPPING_SCHEDULE');
     }
   }
 }
@@ -179,7 +175,10 @@ async function requireScheduleMode(
   return round;
 }
 
-async function refreshedRound(tx: Prisma.TransactionClient, roundId: bigint): Promise<RoundWithDetails> {
+async function refreshedRound(
+  tx: Prisma.TransactionClient,
+  roundId: bigint,
+): Promise<RoundWithDetails> {
   await tx.courseRound.update({ where: { id: roundId }, data: {} });
   return tx.courseRound.findUniqueOrThrow({ where: { id: roundId }, include: roundInclude });
 }
@@ -207,9 +206,7 @@ export async function listCourseRounds(courseId: bigint, includeUnavailable: boo
   });
   if (includeUnavailable) return rounds;
   const today = utcCalendarToday();
-  return rounds.filter(
-    (round) => round.startDate > today && round._count.bookings < round.capacity,
-  );
+  return rounds.filter((round) => round.endDate >= today && round._count.bookings < round.capacity);
 }
 
 export async function findRound(id: bigint): Promise<RoundWithDetails | null> {
@@ -347,7 +344,9 @@ export async function updateSchedule(
     const endTime = input.endTime ? inputTime(input.endTime) : schedule.endTime;
     requireDistinctScheduleTimes(startTime, endTime);
     const weekday = input.weekday ?? schedule.weekday;
-    const otherSchedules = await tx.roundSchedule.findMany({ where: { roundId, id: { not: scheduleId } } });
+    const otherSchedules = await tx.roundSchedule.findMany({
+      where: { roundId, id: { not: scheduleId } },
+    });
     requireNoWeeklyOverlap([...otherSchedules, { weekday, startTime, endTime }]);
     await tx.roundSchedule.update({
       where: { id: scheduleId },
@@ -400,7 +399,9 @@ export async function updateOccurrence(
       startAt: input.startAt ? new Date(input.startAt) : occurrence.startAt,
       endAt: input.endAt ? new Date(input.endAt) : occurrence.endAt,
     };
-    const others = await tx.roundOccurrence.findMany({ where: { roundId, id: { not: occurrenceId } } });
+    const others = await tx.roundOccurrence.findMany({
+      where: { roundId, id: { not: occurrenceId } },
+    });
     requireValidOccurrences([...others, candidate], round.startDate, round.endDate);
     await tx.roundOccurrence.update({ where: { id: occurrenceId }, data: candidate });
     return refreshedRound(tx, roundId);
@@ -528,9 +529,20 @@ export async function deleteFileIfOrphaned(fileId: bigint | null): Promise<File 
   if (fileId === null) return null;
   const file = await prisma.file.findUnique({
     where: { id: fileId },
-    include: { _count: { select: { courseImages: true, materials: true, receipts: true } } },
+    include: {
+      _count: {
+        select: { courseImages: true, materials: true, receipts: true, instructorImages: true },
+      },
+    },
   });
-  if (!file || file._count.courseImages + file._count.materials + file._count.receipts !== 0)
+  if (
+    !file ||
+    file._count.courseImages +
+      file._count.materials +
+      file._count.receipts +
+      file._count.instructorImages !==
+      0
+  )
     return null;
   await prisma.file.delete({ where: { id: fileId } });
   return file;

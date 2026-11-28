@@ -4,6 +4,7 @@ import { courseAccessStatuses } from '../../common/business/bookings.js';
 import { prisma } from '../../infrastructure/database/prisma.js';
 
 export const fileDownloadInclude = {
+  instructorImages: { select: { id: true } },
   courseImages: { include: { course: { select: { archived: true } } } },
   materials: { select: { roundId: true } },
   receipts: { select: { studentId: true } },

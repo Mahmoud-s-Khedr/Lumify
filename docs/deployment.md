@@ -33,7 +33,10 @@ docker compose --env-file .env.production -f docker-compose.production.yml ps
 curl --fail http://127.0.0.1:3000/ready
 ```
 
-The API container applies committed Prisma migrations before starting. A failed readiness check
+Deploy migration `20261128000000_instructors_course_types` before starting the updated application.
+It adds instructor profiles/assignments and defaults all existing course types to `COURSE`.
+For a manual rollout, run `npm run prisma:deploy` with the target `DATABASE_URL`, then start
+the updated application. The API container applies committed Prisma migrations before starting. A failed readiness check
 means either the API process or its PostgreSQL connection is unavailable.
 
 ## 2. Configure DNS and HTTPS

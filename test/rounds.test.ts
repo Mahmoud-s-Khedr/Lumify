@@ -422,7 +422,10 @@ describe('Phase 4 round, schedule, and material journeys', () => {
     const nonUtc = await api(`/rounds/${created.body.round.id}/occurrences`, {
       method: 'POST',
       headers: adminHeaders,
-      body: JSON.stringify({ startAt: '2027-10-02T10:00:00+02:00', endAt: '2027-10-02T11:00:00+02:00' }),
+      body: JSON.stringify({
+        startAt: '2027-10-02T10:00:00+02:00',
+        endAt: '2027-10-02T11:00:00+02:00',
+      }),
     });
     expect(nonUtc.status).toBe(400);
     const outsideRound = await api(`/rounds/${created.body.round.id}/occurrences`, {
@@ -463,7 +466,11 @@ describe('Phase 4 round, schedule, and material journeys', () => {
       data: { roundId: BigInt(created.body.round.id), studentId: student.id, price: 1500 },
     });
     const switched = await api<{
-      round: { scheduleMode: string; schedules: Array<{ weekday: string }>; occurrences: unknown[] };
+      round: {
+        scheduleMode: string;
+        schedules: Array<{ weekday: string }>;
+        occurrences: unknown[];
+      };
     }>(`/rounds/${created.body.round.id}/schedule-mode`, {
       method: 'PATCH',
       headers: adminHeaders,

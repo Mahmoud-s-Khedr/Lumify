@@ -1,3 +1,7 @@
+import {
+  instructorResponseSchema,
+  courseProfileProperties,
+} from '../../modules/instructors/schemas.js';
 import type { FastifySchema, RouteOptions } from 'fastify';
 
 type Schema = Record<string, unknown>;
@@ -156,8 +160,10 @@ export const openapiComponents = {
       { key: { type: 'string' }, value: { type: 'string' }, description: { type: 'string' } },
       ['key', 'value', 'description'],
     ),
+    Instructor: instructorResponseSchema,
     Course: object(
       {
+        ...courseProfileProperties,
         id: { type: 'string', pattern: '^\\d+$' },
         title: { type: 'string' },
         description: nullable({ type: 'string' }),
@@ -177,6 +183,8 @@ export const openapiComponents = {
       [
         'id',
         'title',
+        'type',
+        'instructors',
         'description',
         'price',
         'outcomes',
@@ -595,6 +603,19 @@ const operationResponses: Record<string, Record<string, Response>> = {
       headers: { Location: { schema: { type: 'string', format: 'uri' } } },
     } as Response,
   },
+  'POST /admin/instructors': {
+    201: response('Instructor created.', wrapped('instructor', ref('Instructor'))),
+  },
+  'GET /admin/instructors': {
+    200: response('Instructor profiles.', paginated('instructors', ref('Instructor'))),
+  },
+  'GET /admin/instructors/:id': {
+    200: response('Instructor details.', wrapped('instructor', ref('Instructor'))),
+  },
+  'PATCH /admin/instructors/:id': {
+    200: response('Instructor updated.', wrapped('instructor', ref('Instructor'))),
+  },
+  'DELETE /admin/instructors/:id': { 204: response('Instructor deleted.') },
   'GET /courses': { 200: response('Course catalogue.', paginated('courses', ref('Course'))) },
   'POST /courses': { 201: response('Course created.', wrapped('course', ref('Course'))) },
   'GET /courses/:id': { 200: response('Course details.', wrapped('course', ref('Course'))) },

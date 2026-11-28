@@ -304,7 +304,7 @@ describe('Course community journeys', () => {
 
     const markAll = await api<{ readCount: number; unreadCount: number }>(
       `/communities/${course.id}/read`,
-      { method: 'POST', headers: studentHeaders },
+      { method: 'POST', headers: studentHeaders, body: JSON.stringify({}) },
     );
     expect(markAll.body).toMatchObject({ readCount: 1, unreadCount: 0 });
 

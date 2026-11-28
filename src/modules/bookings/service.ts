@@ -81,12 +81,8 @@ export async function createBooking(input: {
       if (!round) throw new AppError(404, 'Round was not found.', 'ROUND_NOT_FOUND');
       if (round.course.archived)
         throw new AppError(409, 'Archived courses cannot be booked.', 'COURSE_ARCHIVED');
-      if (round.startDate <= utcCalendarToday())
-        throw new AppError(
-          409,
-          'A round cannot be booked after its start date is reached.',
-          'ROUND_ALREADY_STARTED',
-        );
+      if (round.endDate < utcCalendarToday())
+        throw new AppError(409, 'A round cannot be booked after its end date.', 'ROUND_FINISHED');
       if (confirmedBooked >= round.capacity)
         throw new AppError(409, 'The round has no empty seats.', 'ROUND_FULL');
 
