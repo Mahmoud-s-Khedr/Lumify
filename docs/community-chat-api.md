@@ -30,9 +30,9 @@ Socket.IO authenticates with the same access token during its connection handsha
 
 | User / course state | Can read | Can send or delete |
 | --- | --- | --- |
-| Student with a currently `CONFIRMED` booking in any round of the course | Yes | Yes; may delete only their own messages. |
+| Student with current access to any round, including manual grants and pending cancellation review | Yes | Yes; may delete only their own messages. |
 | Admin | Yes, for every course | Yes; may delete any message. |
-| Pending, payment-rejected, cancellation-requested, cancelled, or unrelated student | No | No |
+| Student without access to any round | No | No |
 | Eligible user in an archived course | Yes | No; the community is read-only. |
 
 Eligibility is checked on every REST action, every Socket.IO mutation, and immediately before a
@@ -326,6 +326,8 @@ socket.auth = { token: latestAccessToken };
 socket.connect();
 ```
 
+When an admin grants round access or approves a payment that gives the student access, the server joins the student's connected sockets to the course room automatically. No reconnect is required. The initial `community:ready` list is a snapshot. Refresh `GET /communities` to update the inbox. The server rechecks access before each delivery, so students who lose access to their last round stop receiving course events.
+
 The handshake token is checked once. A connected socket remains usable if that token later expires,
 but every new connection/reconnection requires a valid token. Refresh tokens proactively when your
 app normally does so; do not rely on an expired token reconnecting successfully.
@@ -400,7 +402,7 @@ REST errors use the same JSON shape as socket acknowledgement failures:
 ```json
 {
   "error": "COMMUNITY_ACCESS_FORBIDDEN",
-  "message": "You must have a confirmed booking in this course to use its community."
+  "message": "You need access to a round of this course to use its community."
 }
 ```
 

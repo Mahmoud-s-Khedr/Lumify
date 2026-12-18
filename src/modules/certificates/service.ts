@@ -408,6 +408,7 @@ export async function issueCertificates(): Promise<{
   const bookings = await prisma.booking.findMany({
     where: {
       status: 'CONFIRMED',
+      OR: [{ accessOverride: null }, { accessOverride: true }],
       round: { endDate: { lt: utcCalendarToday() } },
       certificate: null,
     },

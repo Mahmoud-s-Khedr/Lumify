@@ -37,9 +37,15 @@ export function publicRound(round: RoundWithDetails) {
     startDate: round.startDate.toISOString().slice(0, 10),
     endDate: round.endDate.toISOString().slice(0, 10),
     capacity: round.capacity,
+    cancelledAt: round.cancelledAt,
+    cancellationReason: round.cancellationReason,
     confirmedBooked,
     emptySeats,
-    availability: emptySeats > 0 ? ('AVAILABLE' as const) : ('FULL' as const),
+    availability: round.cancelledAt
+      ? ('CANCELLED' as const)
+      : emptySeats > 0
+        ? ('AVAILABLE' as const)
+        : ('FULL' as const),
     scheduleMode: round.scheduleMode,
     schedules:
       round.scheduleMode === 'WEEKLY'

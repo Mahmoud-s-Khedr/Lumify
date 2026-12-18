@@ -39,6 +39,10 @@ describe('running backend health and docs', () => {
         '/rounds/{id}/join',
         '/bookings/{id}/cancellation',
         '/admin/cancellations',
+        '/corporate-applications',
+        '/admin/corporate-applications/{id}',
+        '/admin/users/{id}/rounds/{roundId}/access',
+        '/admin/rounds/{id}/cancel',
       ]),
     );
     expect(openapi.body.paths['/auth/login']?.post?.requestBody).toMatchObject({

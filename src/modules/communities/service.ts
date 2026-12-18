@@ -1,3 +1,4 @@
+import { deliveryAccess } from '../../common/authorization/round-access.js';
 import { Prisma, type UserRole } from '@prisma/client';
 
 import { AppError } from '../../common/errors/app-error.js';
@@ -51,36 +52,35 @@ export function communityRoom(courseId: bigint | string): string {
 
 function communityCourseWhere(identity: CommunityIdentity): Prisma.CourseWhereInput | undefined {
   return identity.role === 'ADMIN'
-    ? undefined
+    ? { deletedAt: null }
     : {
         rounds: {
           some: {
-            bookings: { some: { studentId: BigInt(identity.sub), status: 'CONFIRMED' } },
+            bookings: { some: { studentId: BigInt(identity.sub), ...deliveryAccess } },
           },
         },
       };
 }
 
-/** Communities intentionally use only currently confirmed bookings. */
 export async function requireCommunityCourse(
   courseId: bigint,
   identity: CommunityIdentity,
 ): Promise<CommunityCourse> {
   const course = await prisma.course.findUnique({
-    where: { id: courseId },
+    where: { id: courseId, deletedAt: null },
     select: { id: true, title: true, archived: true },
   });
   if (!course) throw new AppError(404, 'Course was not found.', 'COURSE_NOT_FOUND');
   if (identity.role === 'ADMIN') return course;
 
   const booking = await prisma.booking.findFirst({
-    where: { studentId: BigInt(identity.sub), status: 'CONFIRMED', round: { courseId } },
+    where: { studentId: BigInt(identity.sub), ...deliveryAccess, round: { courseId } },
     select: { id: true },
   });
   if (!booking)
     throw new AppError(
       403,
-      'You must have a confirmed booking in this course to use its community.',
+      'You need access to a round of this course to use its community.',
       'COMMUNITY_ACCESS_FORBIDDEN',
     );
   return course;

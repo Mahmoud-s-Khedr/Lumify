@@ -24,7 +24,7 @@ import type {
 
 export type ReviewWithDetails = Prisma.CourseReviewGetPayload<{ include: typeof reviewInclude }>;
 
-export async function findReviewCourse(courseId: bigint): Promise<{ archived: boolean }> {
+export async function findReviewCourse(courseId: bigint) {
   const course = await findCourseForReview(courseId);
   if (!course) throw new AppError(404, 'Course was not found.', 'COURSE_NOT_FOUND');
   return course;
@@ -35,7 +35,7 @@ async function requireEligibleStudent(courseId: bigint, studentId: bigint): Prom
   if (confirmed === 0)
     throw new AppError(
       403,
-      'Only students confirmed in a course round can submit a review.',
+      'You need access to a course round to submit a review.',
       'REVIEW_NOT_ELIGIBLE',
     );
 }

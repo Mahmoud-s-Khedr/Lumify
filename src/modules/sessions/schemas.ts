@@ -20,7 +20,7 @@ export const updateJoinSchema = z
 const sessionValuesSchema = z.object({
   title: z.string().trim().min(1).max(255),
   sessionDate: z.string().datetime({ offset: true }),
-  recordingUrl: nullableUrlSchema.optional(),
+  recordingUrl: z.string().trim().url().max(2000),
 });
 
 export const createSessionSchema = sessionValuesSchema;

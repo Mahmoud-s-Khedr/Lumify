@@ -5,6 +5,7 @@ export const courseAccessStatuses: BookingStatus[] = ['CONFIRMED', 'CANCELLATION
 const pendingBookingStatuses: BookingStatus[] = ['PENDING_PAYMENT', 'PENDING_REVIEW'];
 
 const allowedTransitions: Record<BookingStatus, readonly BookingStatus[]> = {
+  MANUAL_ACCESS: [],
   PENDING_PAYMENT: ['PENDING_REVIEW', 'CANCELLED'],
   PENDING_REVIEW: ['CONFIRMED', 'PAYMENT_REJECTED', 'CANCELLED'],
   CONFIRMED: ['CANCELLATION_REQUESTED'],

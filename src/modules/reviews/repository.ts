@@ -1,3 +1,4 @@
+import { deliveryAccess } from '../../common/authorization/round-access.js';
 import type { Prisma } from '@prisma/client';
 
 import { prisma } from '../../infrastructure/database/prisma.js';
@@ -8,11 +9,14 @@ export const reviewInclude = {
 } satisfies Prisma.CourseReviewInclude;
 
 export function findCourseForReview(courseId: bigint) {
-  return prisma.course.findUnique({ where: { id: courseId }, select: { archived: true } });
+  return prisma.course.findUnique({
+    where: { id: courseId, deletedAt: null },
+    select: { archived: true, type: true },
+  });
 }
 
 export function countConfirmedCourseBookings(courseId: bigint, studentId: bigint) {
-  return prisma.booking.count({ where: { studentId, status: 'CONFIRMED', round: { courseId } } });
+  return prisma.booking.count({ where: { studentId, ...deliveryAccess, round: { courseId } } });
 }
 
 export function findPublishedReviews(courseId: bigint, skip: number, take: number) {

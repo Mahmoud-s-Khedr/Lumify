@@ -39,10 +39,10 @@ function publicMaterial(material: StudentRound['materials'][number]) {
   };
 }
 
-function publicNextSession(session: { id: bigint; title: string; sessionDate: Date } | null) {
+function publicNextSession(session: StudentCourseBooking['nextSession']) {
   return session
     ? {
-        id: session.id.toString(),
+        id: session.id,
         title: session.title,
         sessionDate: session.sessionDate.toISOString(),
       }
@@ -50,7 +50,6 @@ function publicNextSession(session: { id: bigint; title: string; sessionDate: Da
 }
 
 export function publicStudentCourse(booking: StudentCourseBooking, state: string) {
-  const nextSession = booking.round.sessions[0] ?? null;
   const image = booking.round.course.images[0]?.file ?? null;
   return {
     courseId: booking.round.course.id.toString(),
@@ -64,7 +63,7 @@ export function publicStudentCourse(booking: StudentCourseBooking, state: string
     startDate: dateOnly(booking.round.startDate),
     endDate: dateOnly(booking.round.endDate),
     state,
-    nextSession: publicNextSession(nextSession),
+    nextSession: publicNextSession(booking.nextSession),
     recordingCount: booking.round._count.sessions,
   };
 }
@@ -111,7 +110,7 @@ export function publicStudentDashboard(dashboard: StudentDashboard) {
       startDate: dateOnly(booking.round.startDate),
       endDate: dateOnly(booking.round.endDate),
       state: calculateRoundState(booking.round, dashboard.today),
-      nextSession: publicNextSession(booking.round.sessions[0] ?? null),
+      nextSession: publicNextSession(booking.nextSession),
     })),
     recommendedCourses: dashboard.courses.map((course) => ({
       id: course.id.toString(),

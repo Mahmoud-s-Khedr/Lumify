@@ -1,3 +1,4 @@
+import { canAccess } from '../../common/authorization/round-access.js';
 import { calculateAvailableSeats, calculateRoundState } from '../../common/business/bookings.js';
 import { utcCalendarToday } from '../../common/dates/calendar.js';
 import { publicFile } from '../files/presenter.js';
@@ -7,6 +8,7 @@ function srsBookingState(status: BookingWithDetails['status']) {
   if (status === 'PENDING_PAYMENT' || status === 'PENDING_REVIEW') return 'PENDING' as const;
   if (status === 'PAYMENT_REJECTED') return 'REJECTED' as const;
   if (status === 'CANCELLED') return 'CANCELLED' as const;
+  if (status === 'CONFIRMED') return 'ACCEPTED' as const;
   return status;
 }
 
@@ -69,6 +71,7 @@ export function publicBooking(booking: BookingWithDetails, confirmedBooked: numb
     },
     price: booking.price.toFixed(2),
     status: booking.status,
+    hasAccess: canAccess(booking),
     bookingState: srsBookingState(booking.status),
     paymentMethod,
     transactionReference: booking.transactionReference,

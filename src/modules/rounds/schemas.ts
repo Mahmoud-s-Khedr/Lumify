@@ -77,6 +77,10 @@ export const updateRoundSchema = roundValuesSchema
   .refine((value) => Object.keys(value).length > 0, 'At least one round field is required.');
 export const courseParamsSchema = z.object({ courseId: idSchema });
 export const listRoundsQuerySchema = z.object({ includeUnavailable: z.enum(['true']).optional() });
+export const cancelRoundSchema = z.object({
+  reason: z.string().trim().min(1).max(2000),
+  refundsCompleted: z.boolean().optional(),
+});
 export const roundParamsSchema = z.object({ id: idSchema });
 export const scheduleParamsSchema = z.object({ id: idSchema, scheduleId: idSchema });
 export const updateScheduleSchema = scheduleFieldsSchema

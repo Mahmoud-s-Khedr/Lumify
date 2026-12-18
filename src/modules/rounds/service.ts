@@ -1,6 +1,6 @@
+import { deliveryAccess, reservedSeat } from '../../common/authorization/round-access.js';
 import type { File, Prisma } from '@prisma/client';
 
-import { courseAccessStatuses } from '../../common/business/bookings.js';
 import { utcCalendarToday } from '../../common/dates/calendar.js';
 import { AppError } from '../../common/errors/app-error.js';
 import { prisma } from '../../infrastructure/database/prisma.js';
@@ -17,10 +17,10 @@ import type {
 } from './schemas.js';
 
 export const roundInclude = {
-  course: { select: { id: true, title: true, archived: true } },
+  course: { select: { id: true, title: true, archived: true, type: true } },
   schedules: { orderBy: { weekday: 'asc' as const } },
   occurrences: { orderBy: { startAt: 'asc' as const } },
-  _count: { select: { bookings: { where: { status: 'CONFIRMED' } } } },
+  _count: { select: { bookings: { where: reservedSeat } } },
 } satisfies Prisma.CourseRoundInclude;
 
 export type RoundWithDetails = Prisma.CourseRoundGetPayload<{ include: typeof roundInclude }>;
@@ -135,9 +135,9 @@ function requireValidOccurrences(
   }
 }
 
-async function lockRound(tx: Prisma.TransactionClient, roundId: bigint): Promise<void> {
+export async function lockRound(tx: Prisma.TransactionClient, roundId: bigint): Promise<void> {
   const rows = await tx.$queryRaw<Array<{ id: bigint }>>`
-    SELECT id FROM course_rounds WHERE id = ${roundId} FOR UPDATE
+    SELECT id FROM course_rounds WHERE id = ${roundId} AND cancelled_at IS NULL FOR UPDATE
   `;
   if (rows.length === 0) throw new AppError(404, 'Round was not found.', 'ROUND_NOT_FOUND');
 }
@@ -150,7 +150,7 @@ async function requireRoundWithoutBookings(
   if (bookings > 0)
     throw new AppError(
       409,
-      'A round with bookings cannot have its dates changed or be deleted.',
+      'A round with bookings cannot be edited or deleted.',
       'ROUND_HAS_BOOKINGS',
     );
 }
@@ -195,7 +195,10 @@ async function validateMaterialFile(fileId: bigint, uploaderId: bigint): Promise
 }
 
 export async function findCourseForRounds(courseId: bigint) {
-  return prisma.course.findUnique({ where: { id: courseId }, select: { archived: true } });
+  return prisma.course.findUnique({
+    where: { id: courseId, deletedAt: null },
+    select: { archived: true, type: true },
+  });
 }
 
 export async function listCourseRounds(courseId: bigint, includeUnavailable: boolean) {
@@ -206,55 +209,66 @@ export async function listCourseRounds(courseId: bigint, includeUnavailable: boo
   });
   if (includeUnavailable) return rounds;
   const today = utcCalendarToday();
-  return rounds.filter((round) => round.endDate >= today && round._count.bookings < round.capacity);
+  return rounds.filter(
+    (round) =>
+      !round.cancelledAt && round.endDate >= today && round._count.bookings < round.capacity,
+  );
 }
 
 export async function findRound(id: bigint): Promise<RoundWithDetails | null> {
-  return prisma.courseRound.findUnique({ where: { id }, include: roundInclude });
+  return prisma.courseRound.findUnique({
+    where: { id, course: { deletedAt: null } },
+    include: roundInclude,
+  });
 }
 
 export async function createRound(
   courseId: bigint,
   input: CreateRoundInput,
 ): Promise<RoundWithDetails> {
-  const course = await prisma.course.findUnique({ where: { id: courseId }, select: { id: true } });
-  if (!course) throw new AppError(404, 'Course was not found.', 'COURSE_NOT_FOUND');
-  const startDate = inputDate(input.startDate);
-  const endDate = inputDate(input.endDate);
-  if (input.scheduleMode !== 'CUSTOM') {
-    const schedules = (input.schedules ?? []).map((schedule) => ({
-      weekday: schedule.weekday,
-      startTime: inputTime(schedule.startTime),
-      endTime: inputTime(schedule.endTime),
+  return prisma.$transaction(async (tx) => {
+    const rows = await tx.$queryRaw<
+      { id: bigint }[]
+    >`SELECT id FROM courses WHERE id = ${courseId} AND deleted_at IS NULL FOR SHARE`;
+    const course = rows[0];
+    if (!course) throw new AppError(404, 'Course was not found.', 'COURSE_NOT_FOUND');
+    const startDate = inputDate(input.startDate);
+    const endDate = inputDate(input.endDate);
+    if (input.scheduleMode !== 'CUSTOM') {
+      const schedules = (input.schedules ?? []).map((schedule) => ({
+        weekday: schedule.weekday,
+        startTime: inputTime(schedule.startTime),
+        endTime: inputTime(schedule.endTime),
+      }));
+      requireNoWeeklyOverlap(schedules);
+      return tx.courseRound.create({
+        data: {
+          courseId: course.id,
+          startDate,
+          endDate,
+          capacity: input.capacity,
+          scheduleMode: 'WEEKLY',
+          schedules: { create: schedules },
+        },
+        include: roundInclude,
+      });
+    }
+    const occurrences = (input.occurrences ?? []).map((occurrence) => ({
+      startAt: new Date(occurrence.startAt),
+      endAt: new Date(occurrence.endAt),
     }));
-    requireNoWeeklyOverlap(schedules);
-    return prisma.courseRound.create({
+    requireValidOccurrences(occurrences, startDate, endDate);
+    return tx.courseRound.create({
       data: {
         courseId: course.id,
         startDate,
         endDate,
         capacity: input.capacity,
-        scheduleMode: 'WEEKLY',
-        schedules: { create: schedules },
+        scheduleMode: 'CUSTOM',
+        occurrences: { create: occurrences },
       },
       include: roundInclude,
     });
-  }
-  const occurrences = (input.occurrences ?? []).map((occurrence) => ({
-    startAt: new Date(occurrence.startAt),
-    endAt: new Date(occurrence.endAt),
-  }));
-  requireValidOccurrences(occurrences, startDate, endDate);
-  return prisma.courseRound.create({
-    data: {
-      courseId: course.id,
-      startDate,
-      endDate,
-      capacity: input.capacity,
-      scheduleMode: 'CUSTOM',
-      occurrences: { create: occurrences },
-    },
-    include: roundInclude,
   });
 }
 
@@ -263,9 +277,7 @@ export async function updateRound(
   input: UpdateRoundInput,
 ): Promise<RoundWithDetails> {
   return prisma.$transaction(async (tx) => {
-    await lockRound(tx, roundId);
-    if (input.startDate !== undefined || input.endDate !== undefined)
-      await requireRoundWithoutBookings(tx, roundId);
+    await lockEditableRound(tx, roundId);
     const current = await tx.courseRound.findUniqueOrThrow({ where: { id: roundId } });
     const startDate = input.startDate ? inputDate(input.startDate) : current.startDate;
     const endDate = input.endDate ? inputDate(input.endDate) : current.endDate;
@@ -285,6 +297,40 @@ export async function updateRound(
     return tx.courseRound.update({
       where: { id: roundId },
       data: { startDate, endDate, capacity: input.capacity },
+      include: roundInclude,
+    });
+  });
+}
+
+export async function cancelRound(roundId: bigint, reason: string, refundsCompleted: boolean) {
+  return prisma.$transaction(async (tx) => {
+    await lockRound(tx, roundId);
+    const round = await tx.courseRound.findUniqueOrThrow({ where: { id: roundId } });
+    if (round.startDate <= utcCalendarToday())
+      throw new AppError(409, 'Only upcoming rounds can be cancelled.', 'ROUND_STARTED');
+    // Freeze incoming receipts until the refund check and cancellation commit together.
+    await tx.$queryRaw`SELECT id FROM bookings WHERE round_id = ${roundId} ORDER BY id FOR UPDATE`;
+    const paid = await tx.booking.count({
+      where: { roundId, status: { in: ['CONFIRMED', 'CANCELLATION_REQUESTED', 'PENDING_REVIEW'] } },
+    });
+    if (paid && !refundsCompleted)
+      throw new AppError(
+        409,
+        'Review payment receipts and confirm all manual refunds first.',
+        'REFUNDS_REQUIRED',
+      );
+    const cancelledAt = new Date();
+    await tx.booking.updateMany({
+      where: { roundId, status: { not: 'CANCELLED' } },
+      data: { status: 'CANCELLED', cancelledAt, cancellationReason: reason, accessOverride: null },
+    });
+    await tx.booking.updateMany({
+      where: { roundId, accessOverride: true },
+      data: { accessOverride: null },
+    });
+    return tx.courseRound.update({
+      where: { id: roundId },
+      data: { cancelledAt, cancellationReason: reason },
       include: roundInclude,
     });
   });
@@ -311,7 +357,7 @@ export async function createSchedule(
   input: ScheduleInput,
 ): Promise<RoundWithDetails> {
   return prisma.$transaction(async (tx) => {
-    await lockRound(tx, roundId);
+    await lockEditableRound(tx, roundId);
     await requireScheduleMode(tx, roundId, 'WEEKLY');
     const schedules = await tx.roundSchedule.findMany({ where: { roundId } });
     const candidate = {
@@ -336,7 +382,7 @@ export async function updateSchedule(
   input: UpdateScheduleInput,
 ): Promise<RoundWithDetails> {
   return prisma.$transaction(async (tx) => {
-    await lockRound(tx, roundId);
+    await lockEditableRound(tx, roundId);
     await requireScheduleMode(tx, roundId, 'WEEKLY');
     const schedule = await tx.roundSchedule.findFirst({ where: { id: scheduleId, roundId } });
     if (!schedule) throw new AppError(404, 'Schedule entry was not found.', 'SCHEDULE_NOT_FOUND');
@@ -362,7 +408,7 @@ export async function updateSchedule(
 
 export async function deleteSchedule(roundId: bigint, scheduleId: bigint): Promise<void> {
   await prisma.$transaction(async (tx) => {
-    await lockRound(tx, roundId);
+    await lockEditableRound(tx, roundId);
     await requireScheduleMode(tx, roundId, 'WEEKLY');
     const deleted = await tx.roundSchedule.deleteMany({ where: { id: scheduleId, roundId } });
     if (deleted.count === 0)
@@ -375,7 +421,7 @@ export async function createOccurrence(
   input: OccurrenceInput,
 ): Promise<RoundWithDetails> {
   return prisma.$transaction(async (tx) => {
-    await lockRound(tx, roundId);
+    await lockEditableRound(tx, roundId);
     const round = await requireScheduleMode(tx, roundId, 'CUSTOM');
     const candidate = { startAt: new Date(input.startAt), endAt: new Date(input.endAt) };
     const occurrences = await tx.roundOccurrence.findMany({ where: { roundId } });
@@ -391,7 +437,7 @@ export async function updateOccurrence(
   input: UpdateOccurrenceInput,
 ): Promise<RoundWithDetails> {
   return prisma.$transaction(async (tx) => {
-    await lockRound(tx, roundId);
+    await lockEditableRound(tx, roundId);
     const round = await requireScheduleMode(tx, roundId, 'CUSTOM');
     const occurrence = await tx.roundOccurrence.findFirst({ where: { id: occurrenceId, roundId } });
     if (!occurrence) throw new AppError(404, 'Occurrence was not found.', 'OCCURRENCE_NOT_FOUND');
@@ -410,7 +456,7 @@ export async function updateOccurrence(
 
 export async function deleteOccurrence(roundId: bigint, occurrenceId: bigint): Promise<void> {
   await prisma.$transaction(async (tx) => {
-    await lockRound(tx, roundId);
+    await lockEditableRound(tx, roundId);
     await requireScheduleMode(tx, roundId, 'CUSTOM');
     const deleted = await tx.roundOccurrence.deleteMany({ where: { id: occurrenceId, roundId } });
     if (deleted.count === 0)
@@ -424,7 +470,7 @@ export async function replaceScheduleMode(
   input: ReplaceScheduleModeInput,
 ): Promise<RoundWithDetails> {
   return prisma.$transaction(async (tx) => {
-    await lockRound(tx, roundId);
+    await lockEditableRound(tx, roundId);
     const round = await tx.courseRound.findUniqueOrThrow({ where: { id: roundId } });
     if (input.scheduleMode === 'WEEKLY') {
       const schedules = input.schedules.map((schedule) => ({
@@ -457,12 +503,15 @@ export async function replaceScheduleMode(
 }
 
 export async function findRoundForMaterials(roundId: bigint) {
-  return prisma.courseRound.findUnique({ where: { id: roundId }, select: { id: true } });
+  return prisma.courseRound.findUnique({
+    where: { id: roundId, cancelledAt: null },
+    select: { id: true },
+  });
 }
 
 export async function hasMaterialAccess(roundId: bigint, studentId: bigint): Promise<boolean> {
   const confirmed = await prisma.booking.count({
-    where: { roundId, studentId, status: { in: courseAccessStatuses } },
+    where: { roundId, studentId, ...deliveryAccess },
   });
   return confirmed > 0;
 }
@@ -500,7 +549,9 @@ export async function updateMaterial(
   uploaderId: bigint,
   input: UpdateMaterialInput,
 ): Promise<{ material: MaterialWithFile; replacedFileId: bigint | null }> {
-  const existing = await prisma.roundMaterial.findFirst({ where: { id: materialId, roundId } });
+  const existing = await prisma.roundMaterial.findFirst({
+    where: { id: materialId, roundId, round: { cancelledAt: null } },
+  });
   if (!existing) throw new AppError(404, 'Material was not found.', 'MATERIAL_NOT_FOUND');
   if (input.kind === 'FILE' && input.fileId)
     await validateMaterialFile(BigInt(input.fileId), uploaderId);
@@ -519,7 +570,9 @@ export async function updateMaterial(
 }
 
 export async function deleteMaterial(roundId: bigint, materialId: bigint) {
-  const material = await prisma.roundMaterial.findFirst({ where: { id: materialId, roundId } });
+  const material = await prisma.roundMaterial.findFirst({
+    where: { id: materialId, roundId, round: { cancelledAt: null } },
+  });
   if (!material) throw new AppError(404, 'Material was not found.', 'MATERIAL_NOT_FOUND');
   await prisma.roundMaterial.delete({ where: { id: material.id } });
   return material;

@@ -93,7 +93,15 @@ async function joinEligibleCommunityRooms(
   return courseIds.map((courseId) => courseId.toString());
 }
 
-export function registerCommunitySocket(app: FastifyInstance): Server {
+function userRoom(userId: string | bigint) {
+  return `user:${userId}`;
+}
+
+export type CommunityOptions = {
+  joinCommunity: (studentId: bigint, courseId: bigint) => void;
+};
+
+export function registerCommunitySocket(app: FastifyInstance): CommunityOptions {
   const io = new Server(app.server, {
     cors: {
       origin: corsOrigin,
@@ -122,6 +130,7 @@ export function registerCommunitySocket(app: FastifyInstance): Server {
     void (async () => {
       try {
         const identity = requireSocketIdentity(socket);
+        await socket.join(userRoom(identity.sub));
         const courseIds = await joinEligibleCommunityRooms(socket, identity);
         socket.emit('community:ready', { courseIds, error: null });
       } catch (error) {
@@ -186,5 +195,9 @@ export function registerCommunitySocket(app: FastifyInstance): Server {
   app.addHook('onClose', async () => {
     await new Promise<void>((resolve) => io.close(() => resolve()));
   });
-  return io;
+  return {
+    joinCommunity(studentId, courseId) {
+      io.in(userRoom(studentId)).socketsJoin(communityRoom(courseId));
+    },
+  };
 }

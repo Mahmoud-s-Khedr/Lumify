@@ -251,8 +251,8 @@ describe('Phase 4 round, schedule, and material journeys', () => {
       headers: adminHeaders,
       body: JSON.stringify({ capacity: 50 }),
     });
-    expect(capacityUpdate.status).toBe(200);
-    expect(capacityUpdate.body).toMatchObject({ round: { capacity: 50 } });
+    expect(capacityUpdate.status).toBe(409);
+    expect(capacityUpdate.body).toMatchObject({ error: 'ROUND_HAS_BOOKINGS' });
     const blockedDateUpdate = await api(`/rounds/${roundId}`, {
       method: 'PATCH',
       headers: adminHeaders,
@@ -265,7 +265,7 @@ describe('Phase 4 round, schedule, and material journeys', () => {
       headers: adminHeaders,
       body: JSON.stringify({ weekday: 'TUESDAY', startTime: '18:00', endTime: '19:00' }),
     });
-    expect(scheduleUpdate.status).toBe(201);
+    expect(scheduleUpdate.status).toBe(409);
     const blockedDelete = await api(`/rounds/${roundId}`, {
       method: 'DELETE',
       headers: adminHeaders,
@@ -385,7 +385,7 @@ describe('Phase 4 round, schedule, and material journeys', () => {
     expect(missing.status).toBe(404);
   });
 
-  it('manages custom UTC occurrences and atomically switches timetables after booking', async () => {
+  it('manages custom UTC occurrences and locks timetable changes after booking', async () => {
     const { course, student, adminHeaders } = await fixture();
     const created = await api<{
       round: {
@@ -462,9 +462,6 @@ describe('Phase 4 round, schedule, and material journeys', () => {
     );
     expect(deletedOccurrence.status).toBe(204);
 
-    await prisma.booking.create({
-      data: { roundId: BigInt(created.body.round.id), studentId: student.id, price: 1500 },
-    });
     const switched = await api<{
       round: {
         scheduleMode: string;
@@ -501,5 +498,16 @@ describe('Phase 4 round, schedule, and material journeys', () => {
       body: JSON.stringify({ weekday: 'FRIDAY', startTime: '01:00', endTime: '02:00' }),
     });
     expect(adjacent.status).toBe(201);
+    await prisma.booking.create({
+      data: { roundId: BigInt(created.body.round.id), studentId: student.id, price: 1500 },
+    });
+
+    const locked = await api(`/rounds/${created.body.round.id}/schedule-mode`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({ scheduleMode: 'CUSTOM', occurrences: [] }),
+    });
+    expect(locked.status).toBe(409);
+    expect(locked.body).toMatchObject({ error: 'ROUND_HAS_BOOKINGS' });
   });
 });

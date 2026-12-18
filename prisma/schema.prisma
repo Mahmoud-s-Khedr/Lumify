@@ -41,6 +41,7 @@ enum RoundScheduleMode {
 }
 
 enum BookingStatus {
+  MANUAL_ACCESS
   PENDING_PAYMENT
   PENDING_REVIEW
   CONFIRMED
@@ -72,6 +73,7 @@ model User {
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at")
 
+  applications CorporateApplication[]
   authTokens AuthToken[]
   authSessions AuthSession[]
   files      File[]      @relation("UploadedFiles")
@@ -146,6 +148,7 @@ model File {
   uploadedById                  BigInt?                        @map("uploaded_by")
   createdAt                     DateTime                       @default(now()) @map("created_at")
   uploadedBy                    User?                          @relation("UploadedFiles", fields: [uploadedById], references: [id])
+  corporateReference CorporateApplication?
   instructorImages              Instructor[]
   profileAvatarFor              User?                          @relation("ProfileAvatar")
   courseImages                  CourseImage[]
@@ -202,6 +205,7 @@ model CourseInstructor {
 }
 
 model Course {
+  deletedAt DateTime? @map("deleted_at")
   type                CourseType           @default(COURSE)
   instructors         CourseInstructor[]
   id                  BigInt               @id @default(autoincrement())
@@ -253,6 +257,8 @@ model CourseImage {
 }
 
 model CourseRound {
+  cancelledAt DateTime? @map("cancelled_at")
+  cancellationReason String? @map("cancellation_reason")
   id                  BigInt          @id @default(autoincrement())
   courseId            BigInt          @map("course_id")
   startDate           DateTime        @db.Date @map("start_date")
@@ -314,6 +320,9 @@ model RoundMaterial {
 }
 
 model Booking {
+  accessOverride Boolean? @map("access_override")
+  accessChangedAt DateTime? @map("access_changed_at")
+  accessChangedById BigInt? @map("access_changed_by_id")
   id               BigInt        @id @default(autoincrement())
   studentId        BigInt        @map("student_id")
   roundId          BigInt        @map("round_id")
@@ -453,4 +462,29 @@ model Session {
 
   @@index([roundId, sessionDate])
   @@map("sessions")
+}
+
+enum ApplicationStatus {
+  PENDING
+  RESOLVED
+}
+
+model CorporateApplication {
+  id BigInt @id @default(autoincrement())
+  userId BigInt @map("user_id")
+  user User @relation(fields: [userId], references: [id])
+  name String
+  companyName String @map("company_name")
+  email String
+  country String
+  phone String
+  description String
+  referenceFileId BigInt @unique @map("reference_file_id")
+  referenceFile File @relation(fields: [referenceFileId], references: [id])
+  status ApplicationStatus @default(PENDING)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([status, createdAt])
+  @@map("corporate_applications")
 }

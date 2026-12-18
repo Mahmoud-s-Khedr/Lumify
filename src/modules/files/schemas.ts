@@ -23,6 +23,11 @@ export const communityAttachmentMimeTypes = [
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 ] as const;
 
+const corporateReference = z.object({
+  kind: z.literal('CORPORATE_REFERENCE'),
+  originalName: z.string().trim().min(1).max(255),
+  mimeType: z.enum(communityAttachmentMimeTypes),
+});
 const originalNameSchema = z.string().trim().min(1).max(255);
 const materialMimeTypeSchema = z
   .string()
@@ -32,6 +37,7 @@ const materialMimeTypeSchema = z
   .regex(/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i);
 
 export const uploadSchema = z.discriminatedUnion('kind', [
+  corporateReference,
   z.object({
     kind: z.literal('INSTRUCTOR_IMAGE'),
     originalName: originalNameSchema,
@@ -70,6 +76,9 @@ export const uploadSchema = z.discriminatedUnion('kind', [
 ]);
 
 export const completeSchema = z.discriminatedUnion('kind', [
+  corporateReference.extend({
+    storageKey: z.string().regex(/^corporate-references\/[0-9a-f-]{36}$/),
+  }),
   z.object({
     kind: z.literal('INSTRUCTOR_IMAGE'),
     originalName: originalNameSchema,

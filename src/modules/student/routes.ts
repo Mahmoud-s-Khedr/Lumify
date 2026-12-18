@@ -269,7 +269,7 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
         tags: ['Student'],
         summary: "List the authenticated student's accessible course rounds",
         description:
-          'Returns confirmed and cancellation-requested enrollments only. AVAILABLE recordings means at least one session has a recording URL, including future sessions.',
+          'Returns accessible enrollments only. AVAILABLE recordings means at least one session has a recording URL, including future sessions.',
         querystring: zodSchema(studentCoursesQuerySchema),
         response: { 200: studentCoursesResponseSchema },
       },
@@ -298,7 +298,7 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
         tags: ['Student'],
         summary: 'Get an accessible round for the student course pages',
         description:
-          'Returns course, round, session, and material data for confirmed and cancellation-requested enrollments. Join and WhatsApp URLs are intentionally excluded.',
+          'Returns course, round, session, and material data for accessible enrollments. Join and WhatsApp URLs are intentionally excluded.',
         params: zodSchema(studentRoundParamsSchema),
         response: { 200: studentRoundResponseSchema },
       },
@@ -320,7 +320,7 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
         tags: ['Student'],
         summary: 'Get the authenticated student dashboard',
         description:
-          'Returns confirmed enrollments, active course recommendations, and recent recordings without booking, payment, or live-join details.',
+          'Returns accessible enrollments, regular course recommendations, and recent recordings without booking, payment, or live-join details.',
         response: { 200: dashboardResponseSchema },
       },
     },

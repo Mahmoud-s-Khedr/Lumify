@@ -4,13 +4,16 @@ const idSchema = z.string().regex(/^\d+$/);
 
 export const bookingParamsSchema = z.object({ id: idSchema });
 export const roundParamsSchema = z.object({ id: idSchema });
-export const bookingStateSchema = z.enum(['PENDING', 'REJECTED', 'CANCELLED']);
+export const bookingStateSchema = z.enum(['ACCEPTED', 'PENDING', 'REJECTED', 'CANCELLED']);
 export const roundStateSchema = z.enum(['UPCOMING', 'IN_PROGRESS', 'FINISHED']);
 export const studentListQuerySchema = z.object({
   bookingState: bookingStateSchema.optional(),
   roundState: roundStateSchema.optional(),
 });
-export const adminListQuerySchema = z.object({ bookingState: bookingStateSchema.optional() });
+export const adminListQuerySchema = z.object({
+  roundId: idSchema.optional(),
+  bookingState: bookingStateSchema.optional(),
+});
 export const submitPaymentSchema = z.object({
   paymentMethodKey: z
     .string()

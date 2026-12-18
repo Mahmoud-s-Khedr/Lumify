@@ -1,5 +1,7 @@
+import type { CommunityOptions } from '../communities/socket.js';
 import type { FastifyInstance } from 'fastify';
 
+import { canAccess } from '../../common/authorization/round-access.js';
 import { requireAdmin, requireUser } from '../../common/authorization/auth.js';
 import { zodSchema } from '../../common/documentation/zod-schema.js';
 import { AppError } from '../../common/errors/app-error.js';
@@ -26,7 +28,10 @@ import {
   submitBookingPayment,
 } from './service.js';
 
-export async function bookingRoutes(app: FastifyInstance): Promise<void> {
+export async function bookingRoutes(
+  app: FastifyInstance,
+  { joinCommunity }: CommunityOptions,
+): Promise<void> {
   app.post(
     '/rounds/:id/bookings',
     {
@@ -87,7 +92,7 @@ export async function bookingRoutes(app: FastifyInstance): Promise<void> {
         tags: ['Bookings'],
         summary: "List the current student's booked rounds",
         description:
-          'bookingState maps PENDING to PENDING_PAYMENT/PENDING_REVIEW, REJECTED to PAYMENT_REJECTED, and CANCELLED to CANCELLED. bookingState and roundState are combined with AND when both are supplied.',
+          'bookingState maps ACCEPTED to CONFIRMED, PENDING to PENDING_PAYMENT/PENDING_REVIEW, REJECTED to PAYMENT_REJECTED, and CANCELLED to CANCELLED. bookingState and roundState are combined with AND when both are supplied.',
         querystring: zodSchema(studentListQuerySchema),
       },
     },
@@ -112,14 +117,14 @@ export async function bookingRoutes(app: FastifyInstance): Promise<void> {
         tags: ['Bookings'],
         summary: 'List bookings for manual admin review',
         description:
-          'bookingState maps PENDING to PENDING_PAYMENT/PENDING_REVIEW, REJECTED to PAYMENT_REJECTED, and CANCELLED to CANCELLED.',
+          'bookingState maps ACCEPTED to CONFIRMED, PENDING to PENDING_PAYMENT/PENDING_REVIEW, REJECTED to PAYMENT_REJECTED, and CANCELLED to CANCELLED.',
         querystring: zodSchema(adminListQuerySchema),
       },
     },
     async (request) => {
       await requireAdmin(request);
       const query = parseRequest(adminListQuerySchema, request.query);
-      const result = await listAdminBookings(query.bookingState);
+      const result = await listAdminBookings(query.bookingState, query.roundId);
       return {
         bookings: result.bookings.map((booking) =>
           publicBooking(booking, result.confirmedCounts.get(booking.roundId) ?? 0),
@@ -143,6 +148,8 @@ export async function bookingRoutes(app: FastifyInstance): Promise<void> {
       const params = parseRequest(bookingParamsSchema, request.params);
       const body = parseRequest(reviewSchema, request.body ?? {});
       const result = await reviewBooking(BigInt(params.id), 'APPROVE', body.adminNote);
+      if (canAccess(result.booking))
+        joinCommunity(result.booking.studentId, result.booking.round.courseId);
       return { booking: publicBooking(result.booking, result.confirmedBooked) };
     },
   );

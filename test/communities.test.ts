@@ -185,6 +185,71 @@ describe('Course community journeys', () => {
     expect(history.body.messages).toEqual([expect.objectContaining({ content: 'Hello course' })]);
   });
 
+  it('delivers live messages on an existing connection after a manual grant and re-grant', async () => {
+    const passwordHash = await hashPassword(password);
+    const [student, admin] = await Promise.all(
+      (['STUDENT', 'ADMIN'] as const).map((role) =>
+        prisma.user.create({
+          data: {
+            role,
+            name: role,
+            email: `${role.toLowerCase()}@grant.test`,
+            passwordHash,
+            emailVerified: true,
+          },
+        }),
+      ),
+    );
+    const login = async (email: string) =>
+      (
+        await api<{ accessToken: string }>('/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ email, password }),
+        })
+      ).body.accessToken;
+    const adminToken = await login(admin.email);
+    const course = await prisma.course.create({ data: { title: 'Live class', price: 100 } });
+    const round = await prisma.courseRound.create({
+      data: { courseId: course.id, startDate: new Date(), endDate: new Date(), capacity: 2 },
+    });
+    const { socket, ready } = await connectWithReady(await login(student.email));
+    const sender = await connectWithReady(adminToken);
+    try {
+      expect(ready.courseIds).toEqual([]);
+      const change = async (method: string) =>
+        expect(
+          (
+            await api(`/admin/users/${student.id}/rounds/${round.id}/access`, {
+              method,
+              headers: { authorization: `Bearer ${adminToken}` },
+            })
+          ).status,
+        ).toBe(200);
+      const send = async (content: string) =>
+        expect(
+          await acknowledge(sender.socket, 'community:sendMessage', {
+            courseId: String(course.id),
+            content,
+          }),
+        ).toMatchObject({ ok: true });
+      const receive = () =>
+        new Promise((resolve) => socket.once('community:messageCreated', resolve));
+      await change('POST');
+      const first = receive();
+      await send('Welcome');
+      expect(await first).toMatchObject({ content: 'Welcome' });
+      await change('DELETE');
+      const next = receive();
+      await send('Private');
+      await change('POST');
+      await send('Welcome back');
+      expect(await next).toMatchObject({ content: 'Welcome back' });
+    } finally {
+      socket.disconnect();
+      sender.socket.disconnect();
+    }
+  });
+
   it('automatically joins every eligible community and tracks unread messages per member', async () => {
     const [student, admin] = await Promise.all([
       prisma.user.create({

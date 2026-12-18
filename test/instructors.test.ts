@@ -419,7 +419,7 @@ describe('Instructor profiles and course types', () => {
     expect(dashboard.myRounds[0]).toMatchObject(expected);
     expect(
       dashboard.recommendedCourses.find((c: { id: string }) => c.id === recommended.id),
-    ).toMatchObject(expected);
+    ).toBeUndefined();
     expect(dashboard.recentRecordings[0].round.course).toMatchObject(expected);
     const openapi = (await request('GET', '/docs/json')).body;
     expect(openapi.components.schemas.Course.properties).toHaveProperty('instructors');

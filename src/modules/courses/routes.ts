@@ -1,6 +1,6 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 
-import { requireAdmin } from '../../common/authorization/auth.js';
+import { requireAdmin, requireUser } from '../../common/authorization/auth.js';
 import { zodSchema } from '../../common/documentation/zod-schema.js';
 import { AppError } from '../../common/errors/app-error.js';
 import { parseRequest } from '../../common/validation/request.js';
@@ -21,6 +21,14 @@ import {
   updateCourse,
 } from './service.js';
 
+async function isCatalogAdmin(request: FastifyRequest, restricted: boolean) {
+  if (restricted) {
+    await requireAdmin(request);
+    return true;
+  }
+  return request.headers.authorization ? (await requireUser(request)).role === 'ADMIN' : false;
+}
+
 export async function courseRoutes(app: FastifyInstance): Promise<void> {
   app.get(
     '/courses',
@@ -29,21 +37,27 @@ export async function courseRoutes(app: FastifyInstance): Promise<void> {
         tags: ['Courses'],
         summary: 'List courses in the catalogue',
         description:
-          'archived=false or omitted lists published courses publicly. archived=true lists archived courses and archived=null lists all courses; both require administrator access.',
+          'archived=false or omitted lists regular courses publicly. Corporate training requires admin access. archived=true lists archived courses and archived=null lists all courses; both require administrator access.',
         querystring: zodSchema(listCoursesSchema),
       },
     },
     async (request) => {
       const query = parseRequest(listCoursesSchema, request.query);
-      if (query.archived === 'true' || query.archived === 'null') await requireAdmin(request);
+      const admin = await isCatalogAdmin(
+        request,
+        query.archived === 'true' ||
+          query.archived === 'null' ||
+          query.type === 'CORPORATE_TRAINING',
+      );
       const result = await listCourses({
         ...query,
+        type: admin ? query.type : 'COURSE',
         page: query.page ?? 1,
         pageSize: query.pageSize ?? 20,
       });
       return {
         courses: result.courses.map((course) =>
-          publicCourse(course, result.ratings.get(course.id)),
+          publicCourse(course, result.ratings.get(course.id), admin),
         ),
         pagination: { page: result.page, pageSize: result.pageSize, total: result.total },
       };
@@ -63,9 +77,14 @@ export async function courseRoutes(app: FastifyInstance): Promise<void> {
       const params = parseRequest(courseParamsSchema, request.params);
       const course = await findCourse(BigInt(params.id));
       if (!course) throw new AppError(404, 'Course was not found.', 'COURSE_NOT_FOUND');
-      if (course.archived) await requireAdmin(request);
+      const admin = await isCatalogAdmin(
+        request,
+        course.archived || course.type === 'CORPORATE_TRAINING',
+      );
       const ratings = await findCourseRatings([course.id]);
-      return { course: publicCourse(course, ratings.get(course.id)) };
+      return {
+        course: publicCourse(course, ratings.get(course.id), admin),
+      };
     },
   );
 
@@ -82,7 +101,7 @@ export async function courseRoutes(app: FastifyInstance): Promise<void> {
       const identity = await requireAdmin(request);
       const body = parseRequest(createCourseSchema, request.body);
       const course = await createCourse(body, BigInt(identity.sub));
-      return reply.code(201).send({ course: publicCourse(course) });
+      return reply.code(201).send({ course: publicCourse(course, undefined, true) });
     },
   );
 
@@ -101,7 +120,7 @@ export async function courseRoutes(app: FastifyInstance): Promise<void> {
       const params = parseRequest(courseParamsSchema, request.params);
       const body = parseRequest(updateCourseSchema, request.body);
       const course = await updateCourse(BigInt(params.id), body, BigInt(identity.sub));
-      return { course: publicCourse(course) };
+      return { course: publicCourse(course, undefined, true) };
     },
   );
 
@@ -110,7 +129,7 @@ export async function courseRoutes(app: FastifyInstance): Promise<void> {
     {
       schema: {
         tags: ['Courses'],
-        summary: 'Delete a course with no rounds or retained community history',
+        summary: 'Delete a course after cancelling its future rounds',
         params: zodSchema(courseParamsSchema),
       },
     },

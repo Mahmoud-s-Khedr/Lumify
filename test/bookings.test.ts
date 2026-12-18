@@ -313,8 +313,8 @@ describe('Phase 5 booking and manual-payment journeys', () => {
       headers: adminHeaders,
       body: JSON.stringify({ capacity: 2 }),
     });
-    expect(capacityAfterEnrollment.status).toBe(200);
-    expect(capacityAfterEnrollment.body).toMatchObject({ round: { capacity: 2 } });
+    expect(capacityAfterEnrollment.status).toBe(409);
+    expect(capacityAfterEnrollment.body).toMatchObject({ error: 'ROUND_HAS_BOOKINGS' });
 
     await prisma.booking.updateMany({
       where: {
@@ -327,8 +327,8 @@ describe('Phase 5 booking and manual-payment journeys', () => {
       headers: adminHeaders,
       body: JSON.stringify({ capacity: 1 }),
     });
-    expect(lowerCapacity.status).toBe(200);
-    expect(lowerCapacity.body).toMatchObject({ round: { capacity: 1 } });
+    expect(lowerCapacity.status).toBe(409);
+    expect(lowerCapacity.body).toMatchObject({ error: 'ROUND_HAS_BOOKINGS' });
     expect(await prisma.booking.count({ where: { roundId: round.id, status: 'CONFIRMED' } })).toBe(
       2,
     );

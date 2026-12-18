@@ -47,6 +47,49 @@ const errorResponses: Record<string, Response> = {
 export const openapiComponents = {
   schemas: {
     Error: object({ error: { type: 'string' }, message: { type: 'string' } }, ['error', 'message']),
+    CorporateApplication: object(
+      {
+        id: { type: 'string' },
+        userId: { type: 'string' },
+        name: { type: 'string' },
+        companyName: { type: 'string' },
+        country: { type: 'string' },
+        email: { type: 'string', format: 'email' },
+        phone: { type: 'string' },
+        description: { type: 'string' },
+        status: { type: 'string', enum: ['PENDING', 'RESOLVED'] },
+        referenceFileId: { type: 'string' },
+        referenceFile: ref('File'),
+        createdAt: { type: 'string', format: 'date-time' },
+        updatedAt: { type: 'string', format: 'date-time' },
+      },
+      [
+        'id',
+        'userId',
+        'name',
+        'companyName',
+        'country',
+        'email',
+        'phone',
+        'description',
+        'status',
+        'referenceFileId',
+        'referenceFile',
+        'createdAt',
+        'updatedAt',
+      ],
+    ),
+    RoundAccess: object(
+      {
+        roundId: { type: 'string' },
+        status: { type: 'string' },
+        hasAccess: { type: 'boolean' },
+        accessOverride: nullable({ type: 'boolean' }),
+        accessChangedById: nullable({ type: 'string' }),
+        accessChangedAt: nullable({ type: 'string', format: 'date-time' }),
+      },
+      ['roundId', 'status', 'hasAccess', 'accessOverride', 'accessChangedById', 'accessChangedAt'],
+    ),
     Pagination: object(
       {
         page: { type: 'integer', minimum: 1 },
@@ -138,6 +181,8 @@ export const openapiComponents = {
         emailVerified: { type: 'boolean' },
         createdAt: { type: 'string', format: 'date-time' },
         updatedAt: { type: 'string', format: 'date-time' },
+        bookedCourseCount: { type: 'integer', minimum: 0 },
+        bookedRoundCount: { type: 'integer', minimum: 0 },
         enrollmentCount: { type: 'integer', minimum: 0 },
         confirmedEnrollmentCount: { type: 'integer', minimum: 0 },
       },
@@ -152,6 +197,8 @@ export const openapiComponents = {
         'emailVerified',
         'createdAt',
         'updatedAt',
+        'bookedCourseCount',
+        'bookedRoundCount',
         'enrollmentCount',
         'confirmedEnrollmentCount',
       ],
@@ -233,7 +280,9 @@ export const openapiComponents = {
         capacity: { type: 'integer', minimum: 1 },
         confirmedBooked: { type: 'integer', minimum: 0 },
         emptySeats: { type: 'integer', minimum: 0 },
-        availability: { type: 'string', enum: ['AVAILABLE', 'FULL'] },
+        cancelledAt: nullable({ type: 'string', format: 'date-time' }),
+        cancellationReason: nullable({ type: 'string' }),
+        availability: { type: 'string', enum: ['AVAILABLE', 'FULL', 'CANCELLED'] },
         scheduleMode: { type: 'string', enum: ['WEEKLY', 'CUSTOM'] },
         schedules: arrayOf(ref('Schedule')),
         occurrences: arrayOf(ref('Occurrence')),
@@ -315,6 +364,7 @@ export const openapiComponents = {
         status: {
           type: 'string',
           enum: [
+            'MANUAL_ACCESS',
             'PENDING_PAYMENT',
             'PENDING_REVIEW',
             'CONFIRMED',
@@ -323,9 +373,17 @@ export const openapiComponents = {
             'CANCELLED',
           ],
         },
+        hasAccess: { type: 'boolean' },
         bookingState: {
           type: 'string',
-          enum: ['PENDING', 'REJECTED', 'CONFIRMED', 'CANCELLATION_REQUESTED', 'CANCELLED'],
+          enum: [
+            'PENDING',
+            'REJECTED',
+            'ACCEPTED',
+            'CANCELLATION_REQUESTED',
+            'CANCELLED',
+            'MANUAL_ACCESS',
+          ],
         },
         paymentMethod: nullable(ref('PaymentMethod')),
         transactionReference: nullable({ type: 'string' }),
@@ -343,6 +401,7 @@ export const openapiComponents = {
         'round',
         'price',
         'status',
+        'hasAccess',
         'bookingState',
         'paymentMethod',
         'transactionReference',
@@ -603,6 +662,45 @@ const operationResponses: Record<string, Record<string, Response>> = {
       headers: { Location: { schema: { type: 'string', format: 'uri' } } },
     } as Response,
   },
+  'POST /corporate-applications': {
+    201: response('Application submitted.', wrapped('application', ref('CorporateApplication'))),
+  },
+  'GET /admin/corporate-applications': {
+    200: response('Application queue.', paginated('applications', ref('CorporateApplication'))),
+  },
+  'GET /admin/corporate-applications/:id': {
+    200: response('Application details.', wrapped('application', ref('CorporateApplication'))),
+  },
+  'PATCH /admin/corporate-applications/:id': {
+    200: response('Application updated.', wrapped('application', ref('CorporateApplication'))),
+  },
+  'GET /admin/users': { 200: response('Directory.', paginated('users', ref('User'))) },
+  'GET /admin/users/:id': { 200: response('User details.', wrapped('user', ref('User'))) },
+  'GET /admin/users/:id/courses': {
+    200: response(
+      'Course history.',
+      list(
+        'courses',
+        object(
+          {
+            id: { type: 'string' },
+            title: { type: 'string' },
+            rounds: arrayOf(ref('RoundAccess')),
+          },
+          ['id', 'title', 'rounds'],
+        ),
+      ),
+    ),
+  },
+  'POST /admin/users/:id/rounds/:roundId/access': {
+    200: response('Access granted.', wrapped('access', ref('RoundAccess'))),
+  },
+  'DELETE /admin/users/:id/rounds/:roundId/access': {
+    200: response('Access revoked.', wrapped('access', ref('RoundAccess'))),
+  },
+  'POST /admin/rounds/:id/cancel': {
+    200: response('Round cancelled.', wrapped('round', ref('Round'))),
+  },
   'POST /admin/instructors': {
     201: response('Instructor created.', wrapped('instructor', ref('Instructor'))),
   },
@@ -857,7 +955,22 @@ export function documentRoute(
         ),
       ),
     };
-  if (optionallyAuthenticatedOperations.has(key)) {
+  if (
+    [
+      'GET /courses',
+      'GET /courses/:id',
+      'GET /courses/:courseId/reviews',
+      'GET /rounds/:id',
+    ].includes(key)
+  ) {
+    documented.security = [{ bearerAuth: [] }, {}];
+    documented.description = [
+      documented.description,
+      'Corporate training and archived courses require admin access.',
+    ]
+      .filter(Boolean)
+      .join(' ');
+  } else if (optionallyAuthenticatedOperations.has(key)) {
     documented.security = [{ bearerAuth: [] }, {}];
     documented.description = `${documented.description ? `${documented.description}\n\n` : ''}Public by default. Set \`includeUnavailable=true\` only with an ADMIN access token; use Swagger UI's **Authorize** control before executing that request.`;
   } else if (!publicOperations.has(key))

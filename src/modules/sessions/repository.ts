@@ -1,6 +1,6 @@
+import { deliveryAccess } from '../../common/authorization/round-access.js';
 import type { Prisma } from '@prisma/client';
 
-import { courseAccessStatuses } from '../../common/business/bookings.js';
 import { prisma } from '../../infrastructure/database/prisma.js';
 
 export const sessionInclude = {
@@ -8,12 +8,12 @@ export const sessionInclude = {
 } satisfies Prisma.SessionInclude;
 
 export function findRound(roundId: bigint) {
-  return prisma.courseRound.findUnique({ where: { id: roundId } });
+  return prisma.courseRound.findUnique({ where: { id: roundId, cancelledAt: null } });
 }
 
 export function countRoundAccess(roundId: bigint, studentId: bigint) {
   return prisma.booking.count({
-    where: { roundId, studentId, status: { in: courseAccessStatuses } },
+    where: { roundId, studentId, ...deliveryAccess },
   });
 }
 
@@ -21,7 +21,7 @@ export function updateRoundJoinDetails(
   roundId: bigint,
   data: Pick<Prisma.CourseRoundUpdateInput, 'liveJoinUrl' | 'whatsappUrl' | 'joiningInstructions'>,
 ) {
-  return prisma.courseRound.update({ where: { id: roundId }, data });
+  return prisma.courseRound.update({ where: { id: roundId, cancelledAt: null }, data });
 }
 
 export function findRoundSessions(roundId: bigint | undefined, order: 'asc' | 'desc') {

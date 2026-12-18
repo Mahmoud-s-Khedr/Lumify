@@ -24,8 +24,10 @@ flowchart LR
 
 Bookings preserve the price and payment-method details at the time of submission. An administrator
 reviews payment evidence, and confirmation is serialized with a database transaction and row lock
-so concurrent approvals cannot exceed a round's capacity. Confirmed enrolment then gates access to
+so concurrent approvals cannot exceed a round's capacity. Round enrollment and admin overrides control access to
 round materials, join details, recordings, and course-community events.
+
+General corporate applications use private reference files. Payments and refunds are manual. Instructors are display profiles. See [API changes and request examples](docs/api.md#corporate-applications) for the admin directory, round access and corporate workflow.
 
 ## Stack
 
@@ -47,7 +49,7 @@ The planned backend workflows are implemented:
 - Booking, historical pricing, receipt submission, manual review, and transaction-safe capacity
 - Protected live/WhatsApp join payloads and recorded-session management with historical access
 - Student cancellation requests and admin completion after an external refund
-- Course-wide real-time communities for confirmed students and the instructor, with moderated history and private attachments
+- Course-wide real-time communities for eligible students and admins, with moderated history and private attachments
 - Runtime OpenAPI/Swagger, PostgreSQL journey tests, Docker, CI, Nginx templates, and backups
 
 See [docs/plan.md](docs/plan.md) for implementation decisions, [docs/schema.md](docs/schema.md)
@@ -173,8 +175,7 @@ Configure the private R2 bucket CORS policy for the frontend origins in `CORS_OR
 Socket.IO is served from the API host. The server authenticates the connection once from the JWT
 access token in `handshake.auth.token`, then automatically joins the socket to every eligible
 course community. It re-checks current course eligibility for every community action and before
-each delivery. Confirmed students can access communities for any course round they are currently
-confirmed in; admins can access all communities. Archived courses remain readable but prohibit both
+each delivery. Students need access to one round of a course. Admins can access all communities. Archived courses remain readable but prohibit both
 sending and deleting messages. This deployment runs one API instance; horizontal scaling requires a
 Socket.IO Redis adapter (or equivalent shared pub/sub).
 

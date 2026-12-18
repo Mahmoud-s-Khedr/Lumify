@@ -78,6 +78,75 @@ describe('student dashboard', () => {
     });
   }
 
+  it('uses weekly and custom timetables for dashboard and course cards without recordings', async () => {
+    const student = await createUser('Calendar');
+    const headers = await login(student);
+    const course = await createCourse('Art');
+    const weekly = await createRound(course.id, 2, 2);
+    const custom = await createRound(course.id, -2, 5);
+    const finished = await createRound(course.id, -8, -1);
+    const weekdays = [
+      'SUNDAY',
+      'MONDAY',
+      'TUESDAY',
+      'WEDNESDAY',
+      'THURSDAY',
+      'FRIDAY',
+      'SATURDAY',
+    ] as const;
+    const start = new Date(weekly.startDate);
+    start.setUTCHours(15, 30);
+    const schedule = {
+      weekday: weekdays[start.getUTCDay()]!,
+      startTime: new Date('1970-01-01T15:30:00Z'),
+      endTime: new Date('1970-01-01T16:30:00Z'),
+    };
+    const slot = await prisma.roundSchedule.create({ data: { roundId: weekly.id, ...schedule } });
+    await prisma.roundSchedule.create({ data: { roundId: finished.id, ...schedule } });
+    await prisma.courseRound.update({ where: { id: custom.id }, data: { scheduleMode: 'CUSTOM' } });
+    const occurrence = await prisma.roundOccurrence.create({
+      data: {
+        roundId: custom.id,
+        startAt: dateOffset(1),
+        endAt: new Date(dateOffset(1).getTime() + 3600000),
+      },
+    });
+    await prisma.booking.createMany({
+      data: [weekly, custom, finished].map((r) => ({
+        roundId: r.id,
+        studentId: student.id,
+        price: 75,
+        status: 'CONFIRMED' as const,
+      })),
+    });
+    const expected = [
+      {
+        roundId: String(custom.id),
+        nextSession: {
+          id: `occurrence:${occurrence.id}`,
+          title: 'Art',
+          sessionDate: occurrence.startAt.toISOString(),
+        },
+      },
+      {
+        roundId: String(weekly.id),
+        nextSession: {
+          id: `weekly:${slot.id}:${start.toISOString().slice(0, 10)}`,
+          title: 'Art',
+          sessionDate: start.toISOString(),
+        },
+      },
+      { roundId: String(finished.id), nextSession: null },
+    ];
+    expect((await api('/student/dashboard', { headers })).body).toMatchObject({
+      myRounds: expected,
+      recentRecordings: [],
+    });
+    expect((await api('/student/courses', { headers })).body).toMatchObject({
+      courses: expected.map((row) => ({ ...row, recordingCount: 0 })),
+    });
+  });
+
   it('returns a narrow dashboard response for an authenticated student', async () => {
     const student = await createUser('Sarah');
     const headers = await login(student);

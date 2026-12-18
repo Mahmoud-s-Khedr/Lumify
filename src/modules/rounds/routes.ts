@@ -7,6 +7,7 @@ import { parseRequest } from '../../common/validation/request.js';
 import { objectStorage } from '../../infrastructure/r2/storage.js';
 import { publicMaterial, publicRound } from './presenter.js';
 import {
+  cancelRoundSchema,
   courseParamsSchema,
   createMaterialSchema,
   createRoundSchema,
@@ -24,6 +25,7 @@ import {
   updateScheduleSchema,
 } from './schemas.js';
 import {
+  cancelRound,
   createMaterial,
   createOccurrence,
   createRound,
@@ -49,7 +51,8 @@ import {
 async function requireVisibleRound(request: FastifyRequest, id: bigint) {
   const round = await findRound(id);
   if (!round) throw new AppError(404, 'Round was not found.', 'ROUND_NOT_FOUND');
-  if (round.course.archived) await requireAdmin(request);
+  if (round.cancelledAt || round.course.archived || round.course.type === 'CORPORATE_TRAINING')
+    await requireAdmin(request);
   return round;
 }
 
@@ -59,7 +62,7 @@ async function requireMaterialAccess(request: FastifyRequest, roundId: bigint): 
   if (!(await hasMaterialAccess(roundId, BigInt(identity.sub))))
     throw new AppError(
       403,
-      'Only confirmed students can access round materials.',
+      'You need access to this round to view its materials.',
       'MATERIAL_ACCESS_FORBIDDEN',
     );
 }
@@ -81,7 +84,7 @@ export async function roundRoutes(app: FastifyInstance): Promise<void> {
       if (query.includeUnavailable) await requireAdmin(request);
       const course = await findCourseForRounds(BigInt(params.courseId));
       if (!course) throw new AppError(404, 'Course was not found.', 'COURSE_NOT_FOUND');
-      if (course.archived) await requireAdmin(request);
+      if (course.archived || course.type === 'CORPORATE_TRAINING') await requireAdmin(request);
       const rounds = await listCourseRounds(
         BigInt(params.courseId),
         Boolean(query.includeUnavailable),
@@ -129,7 +132,7 @@ export async function roundRoutes(app: FastifyInstance): Promise<void> {
     {
       schema: {
         tags: ['Rounds'],
-        summary: 'Update round dates before enrollment or capacity at any time',
+        summary: 'Update round dates and capacity before enrollment',
         params: zodSchema(roundParamsSchema),
         body: zodSchema(updateRoundSchema),
       },
@@ -142,6 +145,25 @@ export async function roundRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
+  app.post(
+    '/admin/rounds/:id/cancel',
+    {
+      schema: {
+        tags: ['Rounds'],
+        summary: 'Cancel an upcoming round after manual refunds',
+        params: zodSchema(roundParamsSchema),
+        body: zodSchema(cancelRoundSchema),
+      },
+    },
+    async (request) => {
+      await requireAdmin(request);
+      const { id } = parseRequest(roundParamsSchema, request.params);
+      const { reason, refundsCompleted } = parseRequest(cancelRoundSchema, request.body);
+      return {
+        round: publicRound(await cancelRound(BigInt(id), reason, refundsCompleted ?? false)),
+      };
+    },
+  );
   app.delete(
     '/rounds/:id',
     {

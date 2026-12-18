@@ -41,6 +41,8 @@ export async function adminStudentRoutes(app: FastifyInstance): Promise<void> {
             student,
             result.enrollmentCounts.get(student.id) ?? 0,
             result.confirmedEnrollmentCounts.get(student.id) ?? 0,
+            result.counts.get(student.id)?.courses.size ?? 0,
+            result.counts.get(student.id)?.rounds ?? 0,
           ),
         ),
         pagination: { page, pageSize, total: result.total },
@@ -66,6 +68,8 @@ export async function adminStudentRoutes(app: FastifyInstance): Promise<void> {
           result.student,
           result.enrollmentCount,
           result.confirmedEnrollmentCount,
+          result.bookedCourseCount,
+          result.bookedRoundCount,
         ),
         bookings: result.bookings.map((booking) =>
           publicBooking(booking, result.confirmedCounts.get(booking.roundId) ?? 0),

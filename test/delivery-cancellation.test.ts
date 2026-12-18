@@ -166,7 +166,11 @@ describe('Phase 6 and 7 course-delivery and cancellation journeys', () => {
     const forbiddenCreate = await api(`/rounds/${finishedRound.id.toString()}/sessions`, {
       method: 'POST',
       headers: studentHeaders,
-      body: JSON.stringify({ title: 'Session 1', sessionDate: '2026-08-01T18:00:00.000Z' }),
+      body: JSON.stringify({
+        title: 'Session 1',
+        sessionDate: '2026-08-01T18:00:00.000Z',
+        recordingUrl: 'https://example.com/video',
+      }),
     });
     expect(forbiddenCreate.status).toBe(403);
 
@@ -256,7 +260,7 @@ describe('Phase 6 and 7 course-delivery and cancellation journeys', () => {
     expect(requested.body.booking).toMatchObject({
       status: 'CANCELLATION_REQUESTED',
       cancellationReason: 'My schedule changed.',
-      round: { confirmedBooked: 0, emptySeats: 1 },
+      round: { confirmedBooked: 1, emptySeats: 0 },
     });
 
     const stillHasJoinAccess = await api(`/rounds/${round.id.toString()}/join`, {

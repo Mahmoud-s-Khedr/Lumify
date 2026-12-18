@@ -32,11 +32,7 @@ export async function requireRoundAccess(
   if (identity.role === 'ADMIN') return;
   const enrolled = await countRoundAccess(roundId, BigInt(identity.sub));
   if (enrolled === 0)
-    throw new AppError(
-      403,
-      'Only confirmed students can access course delivery.',
-      'COURSE_ACCESS_FORBIDDEN',
-    );
+    throw new AppError(403, 'You need access to this round.', 'COURSE_ACCESS_FORBIDDEN');
 }
 
 export async function updateJoinDetails(roundId: bigint, input: UpdateJoinInput) {
@@ -65,11 +61,18 @@ export async function listAdminSessions(roundId?: bigint): Promise<SessionWithRo
   return findRoundSessions(roundId, 'desc');
 }
 
+function validateRecording(date: Date, url?: string | null) {
+  if (date.getTime() > Date.now())
+    throw new AppError(400, 'A recorded session cannot be in the future.', 'SESSION_IN_FUTURE');
+  if (!url) throw new AppError(400, 'A recording URL is required.', 'RECORDING_REQUIRED');
+}
+
 export async function createSession(
   roundId: bigint,
   input: CreateSessionInput,
 ): Promise<SessionWithRound> {
   const round = await findRoundForDelivery(roundId);
+  validateRecording(new Date(input.sessionDate), input.recordingUrl);
   return createSessionRecord({
     roundId: round.id,
     title: input.title,
@@ -84,6 +87,10 @@ export async function updateSession(
 ): Promise<SessionWithRound> {
   const exists = await findSession(sessionId);
   if (!exists) throw new AppError(404, 'Session was not found.', 'SESSION_NOT_FOUND');
+  validateRecording(
+    input.sessionDate ? new Date(input.sessionDate) : exists.sessionDate,
+    input.recordingUrl === undefined ? exists.recordingUrl : input.recordingUrl,
+  );
   return updateSessionRecord(sessionId, {
     title: input.title,
     sessionDate: input.sessionDate ? new Date(input.sessionDate) : undefined,

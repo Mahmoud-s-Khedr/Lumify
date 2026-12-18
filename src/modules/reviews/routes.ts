@@ -41,7 +41,7 @@ export async function reviewRoutes(app: FastifyInstance): Promise<void> {
       const pageSize = query.pageSize ?? 20;
       const courseId = BigInt(params.courseId);
       const course = await findReviewCourse(courseId);
-      if (course.archived) await requireAdmin(request);
+      if (course.archived || course.type === 'CORPORATE_TRAINING') await requireAdmin(request);
       const { reviews, total } = await listPublishedReviews(courseId, { page, pageSize });
       return {
         reviews: reviews.map(publicReview),

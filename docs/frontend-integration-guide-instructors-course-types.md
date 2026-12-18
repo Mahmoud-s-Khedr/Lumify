@@ -177,7 +177,7 @@ interface CourseCreateUpdateAdditions {
 
 - **`type`:**
   - Defaults to `'COURSE'` for all existing and newly created courses.
-  - `'CORPORATE_TRAINING'` uses the exact same fields, rounds, booking, and payment flows as `'COURSE'`.
+  - `'CORPORATE_TRAINING'` is admin-only in the catalog. Students submit [general corporate applications](api.md#corporate-applications) separately.
 - **`instructorIds`:**
   - On `POST /courses`: omitting it creates the course with `instructors: []`.
   - On `PATCH /courses/:id`:
@@ -199,11 +199,12 @@ Two new optional query parameters are supported and combine with all existing fi
 
 ```http
 GET /courses?type=CORPORATE_TRAINING&instructorId=7&page=1&pageSize=20
+Authorization: Bearer <admin-token>
 ```
 
 | Query Param | Values | Notes |
 | --- | --- | --- |
-| `type` | `COURSE` \| `CORPORATE_TRAINING` | Filter catalogue by course type. |
+| `type` | `COURSE` \| `CORPORATE_TRAINING` | Only admins can request corporate training. |
 | `instructorId` | Numeric string (e.g. `7`) | Filter catalogue to courses assigned to this instructor. |
 
 ### 2.3 Response Payloads Updated with `type` and `instructors`
@@ -242,7 +243,7 @@ Previously, students could only see and book **upcoming** rounds (`startDate > t
 - **Unchanged rules:**
   - Student must have a phone number on their profile.
   - No late-entry price prorating (full course price is snapshotted at booking time).
-  - Pending bookings do not consume seats; duplicate booking and confirmed-capacity checks remain enforced.
+  - Pending bookings alone consume no seats. Admin grants and bookings under cancellation review reserve seats.
   - Admin manual payment approval can still approve a pending payment after a round ends, granting standard course and historical material access.
 
 ---
@@ -259,7 +260,7 @@ Previously, students could only see and book **upcoming** rounds (`startDate > t
   - [ ] Add multi-select instructor picker wired to `GET /admin/instructors` and submitting `instructorIds`.
   - [ ] Handle `400 DUPLICATE_INSTRUCTOR` and `400 INVALID_INSTRUCTOR` errors.
 - [ ] **Public / Student UI:**
-  - [ ] Add `type` tabs/filter (`COURSE` / `CORPORATE_TRAINING`) and optional `instructorId` filter on the course catalogue (`GET /courses`).
+  - [ ] Use the optional `instructorId` filter on `GET /courses`. Offer a separate general corporate application form.
   - [ ] Display course type badge and instructor cards (avatar via `image.downloadUrl`, name, and sanitized Markdown bio `descriptionMd`) on course details, student courses, student round view, and dashboard.
 - [ ] **Booking Flow:**
   - [ ] Allow booking buttons for both `UPCOMING` and `IN_PROGRESS` rounds (whenever `availability === 'AVAILABLE'` and `endDate >= today` UTC).

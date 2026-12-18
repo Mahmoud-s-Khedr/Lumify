@@ -1,3 +1,4 @@
+import { reservedSeat } from '../../common/authorization/round-access.js';
 import { Prisma } from '@prisma/client';
 
 import {
@@ -25,7 +26,8 @@ export const bookingInclude = {
 
 export type BookingWithDetails = Prisma.BookingGetPayload<{ include: typeof bookingInclude }>;
 
-const bookingStatuses: Record<BookingFilterState, Prisma.EnumBookingStatusFilter['in']> = {
+export const bookingStatuses: Record<BookingFilterState, Prisma.EnumBookingStatusFilter['in']> = {
+  ACCEPTED: ['CONFIRMED'],
   PENDING: ['PENDING_PAYMENT', 'PENDING_REVIEW'],
   REJECTED: ['PAYMENT_REJECTED'],
   CANCELLED: ['CANCELLED'],
@@ -44,11 +46,11 @@ async function lockRound(tx: Prisma.TransactionClient, roundId: bigint): Promise
   if (rows.length === 0) throw new AppError(404, 'Round was not found.', 'ROUND_NOT_FOUND');
 }
 
-async function confirmedCounts(roundIds: bigint[]): Promise<Map<bigint, number>> {
+export async function confirmedCounts(roundIds: bigint[]): Promise<Map<bigint, number>> {
   if (roundIds.length === 0) return new Map();
   const counts = await prisma.booking.groupBy({
     by: ['roundId'],
-    where: { roundId: { in: [...new Set(roundIds)] }, status: 'CONFIRMED' },
+    where: { roundId: { in: [...new Set(roundIds)] }, ...reservedSeat },
     _count: { _all: true },
   });
   return new Map(counts.map((count) => [count.roundId, count._count._all]));
@@ -72,13 +74,15 @@ export async function createBooking(input: {
         tx.user.findUnique({ where: { id: input.studentId }, select: { phone: true } }),
         tx.courseRound.findUnique({
           where: { id: input.roundId },
-          include: { course: { select: { price: true, archived: true } } },
+          include: { course: { select: { price: true, archived: true, type: true } } },
         }),
-        tx.booking.count({ where: { roundId: input.roundId, status: 'CONFIRMED' } }),
+        tx.booking.count({ where: { roundId: input.roundId, ...reservedSeat } }),
       ]);
       if (!student?.phone?.trim())
         throw new AppError(400, 'A phone number is required before booking.', 'PHONE_REQUIRED');
       if (!round) throw new AppError(404, 'Round was not found.', 'ROUND_NOT_FOUND');
+      if (round.cancelledAt || round.course.type !== 'COURSE')
+        throw new AppError(409, 'This round is unavailable for booking.', 'ROUND_UNAVAILABLE');
       if (round.course.archived)
         throw new AppError(409, 'Archived courses cannot be booked.', 'COURSE_ARCHIVED');
       if (round.endDate < utcCalendarToday())
@@ -86,10 +90,22 @@ export async function createBooking(input: {
       if (confirmedBooked >= round.capacity)
         throw new AppError(409, 'The round has no empty seats.', 'ROUND_FULL');
 
-      const booking = await tx.booking.create({
-        data: { studentId: input.studentId, roundId: input.roundId, price: round.course.price },
-        include: bookingInclude,
+      // The round lock also serializes manual grants and revocations.
+      const key = { studentId: input.studentId, roundId: input.roundId };
+      const revoked = await tx.booking.findFirst({
+        where: { ...key, status: 'MANUAL_ACCESS', accessOverride: false },
+        select: { id: true },
       });
+      const booking = revoked
+        ? await tx.booking.update({
+            where: { id: revoked.id },
+            data: { status: 'PENDING_PAYMENT', price: round.course.price, accessOverride: null },
+            include: bookingInclude,
+          })
+        : await tx.booking.create({
+            data: { ...key, price: round.course.price },
+            include: bookingInclude,
+          });
       return { booking, confirmedBooked };
     });
   } catch (error) {
@@ -107,6 +123,7 @@ export async function submitBookingPayment(input: {
   transactionReference?: string | null;
 }): Promise<{ booking: BookingWithDetails; confirmedBooked: number }> {
   return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM bookings WHERE id = ${input.bookingId} FOR UPDATE`;
     const booking = await tx.booking.findFirst({
       where: { id: input.bookingId, studentId: input.studentId },
     });
@@ -157,7 +174,7 @@ export async function submitBookingPayment(input: {
       include: bookingInclude,
     });
     const confirmedBooked = await tx.booking.count({
-      where: { roundId: booking.roundId, status: 'CONFIRMED' },
+      where: { roundId: booking.roundId, ...reservedSeat },
     });
     return { booking: updated, confirmedBooked };
   });
@@ -181,9 +198,12 @@ export async function listStudentBookings(input: {
   return bookingsWithConfirmedCounts(bookings);
 }
 
-export async function listAdminBookings(bookingState?: BookingFilterState) {
+export async function listAdminBookings(bookingState?: BookingFilterState, roundId?: string) {
   const bookings = await prisma.booking.findMany({
-    where: { status: bookingState ? { in: bookingStatuses[bookingState] } : undefined },
+    where: {
+      roundId: roundId ? BigInt(roundId) : undefined,
+      status: bookingState ? { in: bookingStatuses[bookingState] } : undefined,
+    },
     include: bookingInclude,
     orderBy: { createdAt: 'desc' },
   });
@@ -217,13 +237,15 @@ export async function reviewBooking(
       );
 
     let confirmedBooked = await tx.booking.count({
-      where: { roundId: current.roundId, status: 'CONFIRMED' },
+      where: { roundId: current.roundId, ...reservedSeat },
     });
     if (decision === 'APPROVE') {
       const round = await tx.courseRound.findUniqueOrThrow({ where: { id: current.roundId } });
-      if (confirmedBooked >= round.capacity)
-        throw new AppError(409, 'The round has no empty seats.', 'ROUND_FULL');
-      confirmedBooked += 1;
+      if (!current.accessOverride) {
+        if (confirmedBooked >= round.capacity)
+          throw new AppError(409, 'The round has no empty seats.', 'ROUND_FULL');
+        confirmedBooked += 1;
+      }
     }
 
     const booking = await tx.booking.update({
@@ -283,12 +305,13 @@ export async function requestBookingCancellation(input: {
         status: nextStatus,
         cancellationReason: input.reason,
         adminNote: null,
+        accessOverride: nextStatus === 'CANCELLED' ? null : undefined,
         cancelledAt: nextStatus === 'CANCELLED' ? new Date() : null,
       },
       include: bookingInclude,
     });
     const confirmedBooked = await tx.booking.count({
-      where: { roundId: current.roundId, status: 'CONFIRMED' },
+      where: { roundId: current.roundId, ...reservedSeat },
     });
     return { booking, confirmedBooked };
   });
@@ -326,12 +349,13 @@ export async function completeBookingCancellation(
       data: {
         status: nextStatus,
         adminNote: adminNote || null,
+        accessOverride: nextStatus === 'CANCELLED' ? null : undefined,
         cancelledAt: nextStatus === 'CANCELLED' ? new Date() : null,
       },
       include: bookingInclude,
     });
     const confirmedBooked = await tx.booking.count({
-      where: { roundId: current.roundId, status: 'CONFIRMED' },
+      where: { roundId: current.roundId, ...reservedSeat },
     });
     return { booking, confirmedBooked };
   });

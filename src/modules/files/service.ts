@@ -6,7 +6,7 @@ import { AppError } from '../../common/errors/app-error.js';
 import { env } from '../../config/env.js';
 import { objectStorage } from '../../infrastructure/r2/storage.js';
 import {
-  countCommunityAccess,
+  countCourseAccess,
   countMaterialAccess,
   createFileRecord,
   findFileWithDownloadAccess,
@@ -38,6 +38,7 @@ export function requiresAdminUpload(kind: FileKind): boolean {
 }
 
 function directoryFor(kind: FileKind): string {
+  if (kind === 'CORPORATE_REFERENCE') return 'corporate-references';
   if (kind === 'INSTRUCTOR_IMAGE') return 'instructor-images';
   if (kind === 'CERTIFICATE_TEMPLATE') return 'certificate-templates';
   if (kind === 'COURSE_IMAGE') return 'course-images';
@@ -53,7 +54,8 @@ function maxSizeFor(kind: FileKind): number {
   if (kind === 'COURSE_IMAGE') return maxCourseImageBytes;
   if (kind === 'ROUND_MATERIAL') return maxRoundMaterialBytes;
   if (kind === 'PAYMENT_RECEIPT') return maxPaymentReceiptBytes;
-  if (kind === 'COMMUNITY_ATTACHMENT') return maxCommunityAttachmentBytes;
+  if (kind === 'COMMUNITY_ATTACHMENT' || kind === 'CORPORATE_REFERENCE')
+    return maxCommunityAttachmentBytes;
   return maxProfileAvatarBytes;
 }
 
@@ -104,7 +106,7 @@ export async function findFileForDownload(fileId: bigint): Promise<FileWithDownl
 
 export function isPublicDownload(file: FileWithDownloadAccess): boolean {
   return (
-    file.courseImages.some((image) => !image.course.archived) ||
+    file.courseImages.some((image) => !image.course.archived && image.course.type === 'COURSE') ||
     file.profileAvatarFor !== null ||
     file.instructorImages.length > 0
   );
@@ -123,12 +125,13 @@ export async function assertFileDownloadAccess(
     identity.role === 'STUDENT' && materialRoundIds.length > 0
       ? (await countMaterialAccess(userId, materialRoundIds)) > 0
       : false;
-  const activeCommunityCourseIds = file.communityMessageAttachments
+  const courseIds = file.communityMessageAttachments
     .filter((attachment) => attachment.message.deletedAt === null)
     .map((attachment) => attachment.message.courseId);
-  const hasCommunityAccess =
-    identity.role === 'STUDENT' && activeCommunityCourseIds.length > 0
-      ? (await countCommunityAccess(userId, activeCommunityCourseIds)) > 0
+  courseIds.push(...file.courseImages.map((image) => image.courseId));
+  const hasCourseAccess =
+    identity.role === 'STUDENT' && courseIds.length > 0
+      ? (await countCourseAccess(userId, courseIds)) > 0
       : false;
   if (
     identity.role !== 'ADMIN' &&
@@ -136,7 +139,7 @@ export async function assertFileDownloadAccess(
     !ownsReceipt &&
     !ownsCertificate &&
     !hasConfirmedMaterialAccess &&
-    !hasCommunityAccess
+    !hasCourseAccess
   )
     throw new AppError(403, 'You do not have access to this file.', 'FILE_ACCESS_FORBIDDEN');
 }

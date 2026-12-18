@@ -1,15 +1,21 @@
+import { deliveryAccess, canAccess } from '../../common/authorization/round-access.js';
 import type { Prisma } from '@prisma/client';
 
 import { AppError } from '../../common/errors/app-error.js';
 import { prisma } from '../../infrastructure/database/prisma.js';
-import { bookingInclude, type BookingWithDetails } from '../bookings/service.js';
+import {
+  confirmedCounts,
+  bookingStatuses,
+  bookingInclude,
+  type BookingWithDetails,
+} from '../bookings/service.js';
 import type { ListRosterQuery, ListStudentsQuery } from './schemas.js';
 
 const studentInclude = { avatarFile: true } satisfies Prisma.UserInclude;
 
 export type AdminStudent = Prisma.UserGetPayload<{ include: typeof studentInclude }>;
 
-function studentSearchWhere(q: string | undefined): Prisma.UserWhereInput | undefined {
+export function studentSearchWhere(q: string | undefined): Prisma.UserWhereInput | undefined {
   if (!q) return undefined;
   return {
     OR: [
@@ -27,19 +33,9 @@ function rosterWhere(
   const studentSearch = studentSearchWhere(query.q);
   return {
     ...scope,
-    status: query.status,
+    status: query.bookingState ? { in: bookingStatuses[query.bookingState] } : query.status,
     student: studentSearch,
   };
-}
-
-async function confirmedCounts(roundIds: bigint[]): Promise<Map<bigint, number>> {
-  if (roundIds.length === 0) return new Map();
-  const counts = await prisma.booking.groupBy({
-    by: ['roundId'],
-    where: { roundId: { in: [...new Set(roundIds)] }, status: 'CONFIRMED' },
-    _count: { _all: true },
-  });
-  return new Map(counts.map((count) => [count.roundId, count._count._all]));
 }
 
 async function listRoster(query: ListRosterQuery, scope: Prisma.BookingWhereInput) {
@@ -74,7 +70,7 @@ export async function listAdminStudents(query: ListStudentsQuery) {
     prisma.user.count({ where }),
   ]);
   const ids = students.map((student) => student.id);
-  const [enrollments, confirmedEnrollments] = await Promise.all([
+  const [enrollments, confirmedEnrollments, active] = await Promise.all([
     prisma.booking.groupBy({
       by: ['studentId'],
       where: { studentId: { in: ids } },
@@ -85,9 +81,21 @@ export async function listAdminStudents(query: ListStudentsQuery) {
       where: { studentId: { in: ids }, status: 'CONFIRMED' },
       _count: { _all: true },
     }),
+    prisma.booking.findMany({
+      where: { studentId: { in: ids }, ...deliveryAccess },
+      select: { studentId: true, round: { select: { courseId: true } } },
+    }),
   ]);
+  const counts = new Map<bigint, { courses: Set<bigint>; rounds: number }>();
+  for (const row of active) {
+    const item = counts.get(row.studentId) ?? { courses: new Set<bigint>(), rounds: 0 };
+    item.courses.add(row.round.courseId);
+    item.rounds++;
+    counts.set(row.studentId, item);
+  }
   return {
     students,
+    counts,
     total,
     enrollmentCounts: new Map(enrollments.map((item) => [item.studentId, item._count._all])),
     confirmedEnrollmentCounts: new Map(
@@ -100,6 +108,8 @@ export async function findAdminStudent(studentId: bigint): Promise<{
   student: AdminStudent;
   bookings: BookingWithDetails[];
   confirmedCounts: Map<bigint, number>;
+  bookedCourseCount: number;
+  bookedRoundCount: number;
   enrollmentCount: number;
   confirmedEnrollmentCount: number;
 }> {
@@ -117,6 +127,8 @@ export async function findAdminStudent(studentId: bigint): Promise<{
     student,
     bookings,
     confirmedCounts: await confirmedCounts(bookings.map((booking) => booking.roundId)),
+    bookedRoundCount: bookings.filter(canAccess).length,
+    bookedCourseCount: new Set(bookings.filter(canAccess).map((b) => b.round.course.id)).size,
     enrollmentCount: bookings.length,
     confirmedEnrollmentCount: bookings.filter((booking) => booking.status === 'CONFIRMED').length,
   };

@@ -12,7 +12,7 @@ export const courseInclude = {
   instructors: courseInstructorInclude,
   images: { include: { file: true }, orderBy: { sortOrder: 'asc' as const } },
   prerequisites: {
-    select: { prerequisiteCourseId: true },
+    select: { prerequisiteCourseId: true, prerequisiteCourse: { select: { type: true } } },
     orderBy: { prerequisiteCourseId: 'asc' as const },
   },
 } satisfies Prisma.CourseInclude;
@@ -76,6 +76,7 @@ async function ensureValidPrerequisites(
     throw new AppError(400, 'A course cannot be its own prerequisite.', 'INVALID_PREREQUISITE');
 
   const courses = await database.course.findMany({
+    where: { deletedAt: null },
     select: { id: true, prerequisites: { select: { prerequisiteCourseId: true } } },
   });
   const courseIds = new Set(courses.map((course) => course.id));
@@ -155,6 +156,7 @@ function matchesSearch(course: CourseWithImages, query: string): boolean {
 export async function listCourses(query: ListCoursesQuery) {
   const courses = await prisma.course.findMany({
     where: {
+      deletedAt: null,
       ...(query.archived === 'null' ? {} : { archived: query.archived === 'true' }),
       type: query.type,
       instructors:
@@ -196,7 +198,7 @@ export async function listCourses(query: ListCoursesQuery) {
 }
 
 export async function findCourse(id: bigint): Promise<CourseWithImages | null> {
-  return prisma.course.findUnique({ where: { id }, include: courseInclude });
+  return prisma.course.findUnique({ where: { id, deletedAt: null }, include: courseInclude });
 }
 
 export async function findCourseRatings(courseIds: bigint[]): Promise<Map<bigint, CourseRating>> {
@@ -250,7 +252,10 @@ export async function updateCourse(
   const instructorIds = input.instructorIds?.map(BigInt);
   await validateImageFiles(input.imageFileIds, uploaderId);
   return withSerializableTransaction(async (tx) => {
-    const exists = await tx.course.findUnique({ where: { id: courseId }, select: { id: true } });
+    const exists = await tx.course.findUnique({
+      where: { id: courseId, deletedAt: null },
+      select: { id: true },
+    });
     if (!exists) throw new AppError(404, 'Course was not found.', 'COURSE_NOT_FOUND');
     await validateInstructors(tx, instructorIds);
     await ensureValidPrerequisites(tx, courseId, prerequisiteCourseIds);
@@ -288,29 +293,52 @@ export async function updateCourse(
 }
 
 export async function deleteCourse(courseId: bigint): Promise<File[]> {
-  const course = await prisma.course.findUnique({
-    where: { id: courseId },
-    include: {
-      images: { include: { file: true } },
-      _count: { select: { rounds: true, communityMessages: true } },
-    },
-  });
-  if (!course) throw new AppError(404, 'Course was not found.', 'COURSE_NOT_FOUND');
-  if (course._count.rounds > 0)
-    throw new AppError(409, 'Courses with rounds must be archived instead.', 'COURSE_HAS_ROUNDS');
-  if (course._count.communityMessages > 0)
-    throw new AppError(
-      409,
-      'Courses with community history must be archived instead.',
-      'COURSE_HAS_COMMUNITY_HISTORY',
-    );
-  return prisma.$transaction(async (tx) => {
+  return withSerializableTransaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM courses WHERE id = ${courseId} FOR UPDATE`;
+    const course = await tx.course.findUnique({
+      where: { id: courseId, deletedAt: null },
+      include: {
+        images: { include: { file: true } },
+        rounds: { select: { cancelledAt: true, _count: { select: { bookings: true } } } },
+        _count: { select: { communityMessages: true } },
+      },
+    });
+    if (!course) throw new AppError(404, 'Course was not found.', 'COURSE_NOT_FOUND');
+    if (course.rounds.some((round) => !round.cancelledAt))
+      throw new AppError(
+        409,
+        'Cancel all upcoming rounds first. Started rounds must be retained.',
+        'COURSE_HAS_ROUNDS',
+      );
+    if (course._count.communityMessages > 0)
+      throw new AppError(
+        409,
+        'Courses with community history must be archived instead.',
+        'COURSE_HAS_COMMUNITY_HISTORY',
+      );
+    // Keep financial records linked to a permanently hidden course.
+    if (course.rounds.some((round) => round._count.bookings > 0)) {
+      await tx.coursePrerequisite.deleteMany({
+        where: { OR: [{ courseId }, { prerequisiteCourseId: courseId }] },
+      });
+      await tx.course.update({
+        where: { id: courseId },
+        data: { deletedAt: new Date(), archived: true },
+      });
+      return [];
+    }
+    const scope = { round: { courseId } };
+    const materials = await tx.file.findMany({ where: { materials: { some: scope } } });
+    await tx.session.deleteMany({ where: scope });
+    await tx.roundSchedule.deleteMany({ where: scope });
+    await tx.roundMaterial.deleteMany({ where: scope });
+    await tx.courseRound.deleteMany({ where: { courseId } });
     await tx.courseImage.deleteMany({ where: { courseId } });
     await tx.course.delete({ where: { id: courseId } });
     const deletable: File[] = [];
-    for (const image of course.images) {
+    for (const file of [...materials, ...course.images.map((image) => image.file)]) {
       const references = await tx.file.findUnique({
-        where: { id: image.fileId },
+        where: { id: file.id },
         include: {
           _count: {
             select: { courseImages: true, materials: true, receipts: true, instructorImages: true },
@@ -325,8 +353,8 @@ export async function deleteCourse(courseId: bigint): Promise<File[]> {
           references._count.instructorImages ===
           0
       ) {
-        deletable.push(image.file);
-        await tx.file.delete({ where: { id: image.fileId } });
+        deletable.push(file);
+        await tx.file.delete({ where: { id: file.id } });
       }
     }
     return deletable;

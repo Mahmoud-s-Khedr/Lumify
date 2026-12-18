@@ -5,6 +5,7 @@ import type { CourseRating, CourseWithImages } from './service.js';
 export function publicCourse(
   course: CourseWithImages,
   rating: CourseRating = { averageRating: null, reviewCount: 0 },
+  includeCorporate = false,
 ) {
   return {
     id: course.id.toString(),
@@ -16,9 +17,9 @@ export function publicCourse(
     outcomes: course.outcomes,
     skills: course.skills,
     prerequisiteSkills: course.prerequisiteSkills,
-    prerequisiteCourseIds: course.prerequisites.map((prerequisite) =>
-      prerequisite.prerequisiteCourseId.toString(),
-    ),
+    prerequisiteCourseIds: course.prerequisites
+      .filter((item) => includeCorporate || item.prerequisiteCourse.type === 'COURSE')
+      .map((prerequisite) => prerequisite.prerequisiteCourseId.toString()),
     demoVideoUrl: course.demoVideoUrl,
     archived: course.archived,
     createdAt: course.createdAt.toISOString(),

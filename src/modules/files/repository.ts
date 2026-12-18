@@ -1,11 +1,11 @@
+import { deliveryAccess } from '../../common/authorization/round-access.js';
 import type { Prisma } from '@prisma/client';
 
-import { courseAccessStatuses } from '../../common/business/bookings.js';
 import { prisma } from '../../infrastructure/database/prisma.js';
 
 export const fileDownloadInclude = {
   instructorImages: { select: { id: true } },
-  courseImages: { include: { course: { select: { archived: true } } } },
+  courseImages: { include: { course: { select: { archived: true, type: true } } } },
   materials: { select: { roundId: true } },
   receipts: { select: { studentId: true } },
   profileAvatarFor: { select: { id: true } },
@@ -31,12 +31,12 @@ export function findFileWithDownloadAccess(fileId: bigint) {
 
 export function countMaterialAccess(studentId: bigint, roundIds: bigint[]) {
   return prisma.booking.count({
-    where: { studentId, roundId: { in: roundIds }, status: { in: courseAccessStatuses } },
+    where: { studentId, roundId: { in: roundIds }, ...deliveryAccess },
   });
 }
 
-export function countCommunityAccess(studentId: bigint, courseIds: bigint[]) {
+export function countCourseAccess(studentId: bigint, courseIds: bigint[]) {
   return prisma.booking.count({
-    where: { studentId, status: 'CONFIRMED', round: { courseId: { in: courseIds } } },
+    where: { studentId, ...deliveryAccess, round: { courseId: { in: courseIds } } },
   });
 }
