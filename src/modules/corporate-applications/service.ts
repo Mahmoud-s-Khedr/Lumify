@@ -10,13 +10,16 @@ function present(row: Prisma.CorporateApplicationGetPayload<{ include: typeof in
   return {
     ...row,
     id: String(row.id),
-    userId: String(row.userId),
+    userId: row.userId === null ? null : String(row.userId),
     referenceFileId: String(row.referenceFileId),
     referenceFile: publicFile(row.referenceFile),
   };
 }
 
-export async function submitApplication(userId: bigint, input: z.infer<typeof applicationInput>) {
+export async function submitApplication(
+  userId: bigint | null,
+  input: z.infer<typeof applicationInput>,
+) {
   const referenceFileId = BigInt(input.referenceFileId);
   const file = await prisma.file.findFirst({
     where: {

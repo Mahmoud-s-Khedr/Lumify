@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { requireAdmin, requireUser } from '../../common/authorization/auth.js';
+import { optionalUser, requireAdmin } from '../../common/authorization/auth.js';
 import { zodSchema } from '../../common/documentation/zod-schema.js';
 import { parseRequest } from '../../common/validation/request.js';
 import {
@@ -22,10 +22,10 @@ export async function corporateRoutes(app: FastifyInstance) {
       },
     },
     async (request, reply) => {
-      const user = await requireUser(request);
+      const user = await optionalUser(request);
       return reply.code(201).send({
         application: await submitApplication(
-          BigInt(user.sub),
+          user ? BigInt(user.sub) : null,
           parseRequest(applicationInput, request.body),
         ),
       });

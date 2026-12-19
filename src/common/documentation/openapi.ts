@@ -50,7 +50,7 @@ export const openapiComponents = {
     CorporateApplication: object(
       {
         id: { type: 'string' },
-        userId: { type: 'string' },
+        userId: nullable({ type: 'string' }),
         name: { type: 'string' },
         companyName: { type: 'string' },
         country: { type: 'string' },
@@ -967,6 +967,22 @@ export function documentRoute(
     documented.description = [
       documented.description,
       'Corporate training and archived courses require admin access.',
+    ]
+      .filter(Boolean)
+      .join(' ');
+  } else if (key === 'POST /corporate-applications') {
+    documented.security = [{ bearerAuth: [] }, {}];
+    documented.description = [
+      documented.description,
+      'Public for guests and signed-in users. Use a CORPORATE_REFERENCE file uploaded with the same authentication state.',
+    ]
+      .filter(Boolean)
+      .join(' ');
+  } else if (key === 'POST /files/uploads' || key === 'POST /files/uploads/complete') {
+    documented.security = [{ bearerAuth: [] }, {}];
+    documented.description = [
+      documented.description,
+      'Authentication is required for all file kinds except CORPORATE_REFERENCE, which guests may also upload.',
     ]
       .filter(Boolean)
       .join(' ');

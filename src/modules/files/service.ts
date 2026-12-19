@@ -69,7 +69,7 @@ export async function createUpload(input: UploadInput) {
   };
 }
 
-export async function completeUpload(input: CompleteUploadInput, uploaderId: bigint) {
+export async function completeUpload(input: CompleteUploadInput, uploaderId: bigint | null) {
   const storage = objectStorage();
   const object = await storage.head(input.storageKey);
   if (!object) throw new AppError(400, 'The uploaded object was not found.', 'UPLOAD_NOT_FOUND');

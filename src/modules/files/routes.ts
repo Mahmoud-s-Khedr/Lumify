@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 
-import { requireUser } from '../../common/authorization/auth.js';
+import { optionalUser, requireUser } from '../../common/authorization/auth.js';
 import { zodSchema } from '../../common/documentation/zod-schema.js';
 import { AppError } from '../../common/errors/app-error.js';
 import { parseRequest } from '../../common/validation/request.js';
@@ -27,9 +27,12 @@ export async function fileRoutes(app: FastifyInstance): Promise<void> {
       },
     },
     async (request, reply) => {
-      const identity = await requireUser(request);
       const body = parseRequest(uploadSchema, request.body);
-      if (requiresAdminUpload(body.kind) && identity.role !== 'ADMIN')
+      const identity =
+        body.kind === 'CORPORATE_REFERENCE'
+          ? await optionalUser(request)
+          : await requireUser(request);
+      if (requiresAdminUpload(body.kind) && identity?.role !== 'ADMIN')
         throw new AppError(403, 'Administrator access is required.', 'FORBIDDEN');
       return reply.code(201).send(await createUpload(body));
     },
@@ -45,13 +48,16 @@ export async function fileRoutes(app: FastifyInstance): Promise<void> {
       },
     },
     async (request, reply) => {
-      const identity = await requireUser(request);
       const body = parseRequest(completeSchema, request.body);
-      if (requiresAdminUpload(body.kind) && identity.role !== 'ADMIN')
+      const identity =
+        body.kind === 'CORPORATE_REFERENCE'
+          ? await optionalUser(request)
+          : await requireUser(request);
+      if (requiresAdminUpload(body.kind) && identity?.role !== 'ADMIN')
         throw new AppError(403, 'Administrator access is required.', 'FORBIDDEN');
-      return reply
-        .code(201)
-        .send({ file: publicFile(await completeUpload(body, BigInt(identity.sub))) });
+      return reply.code(201).send({
+        file: publicFile(await completeUpload(body, identity ? BigInt(identity.sub) : null)),
+      });
     },
   );
 

@@ -126,6 +126,60 @@ describe('Backend scope', () => {
     });
   });
 
+  it('allows guests to upload a corporate reference and submit a corporate application', async () => {
+    const guest = (path: string, method = 'GET', data?: object) =>
+      api(path, { method, body: data ? JSON.stringify(data) : undefined });
+    const file = {
+      kind: 'CORPORATE_REFERENCE',
+      originalName: 'guest-brief.pdf',
+      mimeType: 'application/pdf',
+    };
+    expect(
+      (await guest('/files/uploads', 'POST', { ...file, kind: 'COMMUNITY_ATTACHMENT' })).status,
+    ).toBe(401);
+    const upload = await guest('/files/uploads', 'POST', file);
+    expect(upload.status).toBe(201);
+    const { storageKey } = upload.body as { storageKey: string };
+    const completed = await guest('/files/uploads/complete', 'POST', { ...file, storageKey });
+    expect(completed.status).toBe(201);
+    const referenceFileId = (completed.body as { file: { id: string } }).file.id;
+    const studentUpload = await request(student, '/files/uploads', 'POST', file);
+    const studentCompleted = await request(student, '/files/uploads/complete', 'POST', {
+      ...file,
+      storageKey: (studentUpload.body as { storageKey: string }).storageKey,
+    });
+    const studentFileId = (studentCompleted.body as { file: { id: string } }).file.id;
+    const form = {
+      name: 'Guest Client',
+      companyName: 'Guest Corp',
+      email: 'guest@example.com',
+      country: 'EG',
+      phone: '555',
+      description: 'Guest team training',
+      referenceFileId,
+    };
+    const path = '/corporate-applications';
+    expect((await request(student, path, 'POST', form)).status).toBe(400);
+    expect((await guest(path, 'POST', { ...form, referenceFileId: studentFileId })).status).toBe(
+      400,
+    );
+    expect((await guest(`/files/${referenceFileId}/download`)).status).toBe(401);
+    expect((await request(student, `/files/${referenceFileId}/download`)).status).toBe(403);
+    expect((await request(admin, `/files/${referenceFileId}/download`)).status).toBe(302);
+    const created = await guest(path, 'POST', form);
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({
+      application: { ...form, status: 'PENDING', userId: null },
+    });
+    expect((await guest(path, 'POST', form)).status).toBe(409);
+    const detail =
+      '/admin' + path + '/' + (created.body as { application: { id: string } }).application.id;
+    expect((await request(admin, detail)).body).toEqual(created.body);
+    expect((await request(admin, detail, 'PATCH', { status: 'RESOLVED' })).body).toMatchObject({
+      application: { status: 'RESOLVED', userId: null },
+    });
+  });
+
   it('grants just the selected round and revokes delivery without changing paid status', async () => {
     const a = await round(1, -1),
       b = await round(1, -1);

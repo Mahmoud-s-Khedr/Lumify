@@ -60,11 +60,11 @@ representations are `GET /docs/json` and `GET /docs/yaml`.
 
 ## Corporate applications
 
-Applications are general. No course or round ID is needed. Use the existing two-step upload process with `kind: "CORPORATE_REFERENCE"` and the same formats as community attachments, up to 20 MiB. Each file must belong to the applicant and can be submitted once. Only the uploader and admins may download it.
+Applications are general. No course or round ID is needed. Both guests and signed-in users can apply. Use the existing two-step upload process with `kind: "CORPORATE_REFERENCE"` and the same formats as community attachments, up to 20 MiB. Each file must match the applicant's auth state (uploaded by the same user, or uploaded anonymously for guests) and can be submitted once. Only the uploader (when signed in) and admins may download it.
 
 | Method | Path | Access | Contract |
 | --- | --- | --- | --- |
-| POST | `/corporate-applications` | Authenticated | Submit the fields below. Returns `201` and `{ application }` with `status: "PENDING"`. |
+| POST | `/corporate-applications` | Public / Authenticated | Submit the fields below. Returns `201` and `{ application }` with `status: "PENDING"` and `userId` (string or `null` for guests). |
 | GET | `/admin/corporate-applications` | Admin | Filter by optional `status=PENDING` or `status=RESOLVED`, `page` and `pageSize`. Returns `{ applications, pagination }`. |
 | GET | `/admin/corporate-applications/:id` | Admin | Read the application and reference file metadata. |
 | PATCH | `/admin/corporate-applications/:id` | Admin | Send `{"status":"RESOLVED"}` or reopen with `PENDING`. |

@@ -20,7 +20,7 @@ Use this file for the student app, public catalogue and admin portal. It include
 | Filter accepted requests                           | `bookingState=ACCEPTED`                                     |
 | Show remaining capacity                            | Server-provided `emptySeats` and `availability`             |
 | Display the next lesson                            | Nullable `nextSession` with an opaque string ID             |
-| Open corporate training                            | General application form for signed-in users                |
+| Open corporate training                            | General application form for guests and signed-in users     |
 
 Paths are relative to the API origin. Send `Authorization: Bearer <access-token>` on protected API calls. Use JSON for request bodies and skip JSON parsing on `204`. Keep database IDs as decimal strings. Paginated lists below use `page` starting at 1, `pageSize` defaulting to 20 with a maximum of 100, and `pagination: { page, pageSize, total }`.
 
@@ -36,7 +36,7 @@ Passwords must be 8–200 characters long. Registration and password changes kee
 
 | Method and path                                  | Access    | Success                             |
 | ------------------------------------------------ | --------- | ----------------------------------- |
-| `POST /corporate-applications`                   | Signed in | `201 { application }`               |
+| `POST /corporate-applications`                   | Public / Signed in | `201 { application }`               |
 | `GET /admin/corporate-applications`              | Admin     | `200 { applications, pagination }`  |
 | `GET /admin/corporate-applications/:id`          | Admin     | `200 { application }`               |
 | `PATCH /admin/corporate-applications/:id`        | Admin     | `200 { application }`               |
@@ -57,7 +57,7 @@ For corporate or archived courses, `GET /courses/:id`, `GET /courses/:courseId/r
 
 ### Submit a general application
 
-Require sign-in. There is no course or round selector. Collect one nonempty reference file up to 20 MiB. Accept JPEG, PNG, GIF, WebP, PDF, TXT, DOC/DOCX, XLS/XLSX or PPT/PPTX using the [allowed MIME types](#files). The original filename must be 1–255 characters after trimming.
+Open to both guests and signed-in users. There is no course or round selector. Collect one nonempty reference file up to 20 MiB. Accept JPEG, PNG, GIF, WebP, PDF, TXT, DOC/DOCX, XLS/XLSX or PPT/PPTX using the [allowed MIME types](#files). The original filename must be 1–255 characters after trimming. Use the same auth state (guest or signed-in bearer token) for the upload and the submission.
 
 1. `POST /files/uploads` with the metadata below. The `201` body contains `storageKey`, `uploadUrl`, `expiresInSeconds` and `maxSizeBytes`.
 2. `PUT` the raw file bytes to `uploadUrl` using the exact MIME type as `Content-Type`. Omit the API bearer token and multipart wrapper. Check the upload succeeded.
@@ -412,7 +412,7 @@ export interface RoundAccess {
 
 export interface CorporateApplication {
   id: string;
-  userId: string;
+  userId: string | null;
   name: string;
   companyName: string;
   email: string;
@@ -537,7 +537,8 @@ Use the [signed upload sequence](#submit-a-general-application) for all file kin
 
 | Kind                                          | Uploader  | Maximum | Accepted MIME types                                                      |
 | --------------------------------------------- | --------- | ------- | ------------------------------------------------------------------------ |
-| `CORPORATE_REFERENCE`, `COMMUNITY_ATTACHMENT` | Signed in | 20 MiB  | Shared list below                                                        |
+| `CORPORATE_REFERENCE`                         | Public / Signed in | 20 MiB  | Shared list below                                                        |
+| `COMMUNITY_ATTACHMENT`                        | Signed in          | 20 MiB  | Shared list below                                                        |
 | `PROFILE_AVATAR`                              | Signed in | 2 MiB   | `image/jpeg`, `image/png`, `image/gif`                                   |
 | `PAYMENT_RECEIPT`                             | Signed in | 10 MiB  | Valid MIME type                                                          |
 | `INSTRUCTOR_IMAGE`                            | Admin     | 2 MiB   | `image/jpeg`, `image/png`, `image/webp`                                  |

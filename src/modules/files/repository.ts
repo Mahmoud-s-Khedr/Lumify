@@ -20,7 +20,7 @@ export function createFileRecord(input: {
   originalName: string;
   mimeType: string;
   sizeBytes: bigint;
-  uploadedById: bigint;
+  uploadedById: bigint | null;
 }) {
   return prisma.file.create({ data: input });
 }

@@ -14,6 +14,11 @@ export async function requireUser(request: FastifyRequest): Promise<AccessTokenP
   }
 }
 
+export async function optionalUser(request: FastifyRequest): Promise<AccessTokenPayload | null> {
+  if (!request.headers.authorization) return null;
+  return requireUser(request);
+}
+
 export async function requireAdmin(request: FastifyRequest): Promise<AccessTokenPayload> {
   const user = await requireUser(request);
   if (user.role !== 'ADMIN') {
