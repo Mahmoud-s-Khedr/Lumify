@@ -175,6 +175,35 @@ describe('Instructor profiles and course types', () => {
     expect((await request('GET', '/admin/instructors?pageSize=101')).status).toBe(400);
   });
 
+  it('lists instructor profiles publicly without authentication and supports search and pagination', async () => {
+    const first = await profile('Ada');
+    const second = await profile('ADA');
+    await profile('Grace');
+    await prisma.instructor.updateMany({ data: { createdAt: new Date('2026-01-01') } });
+
+    for (const headers of [{}, studentHeaders]) {
+      const page = await request('GET', '/instructors?q=ada&pageSize=1&page=2', undefined, headers);
+      expect(page.status).toBe(200);
+      expect(page.body).toMatchObject({
+        instructors: [{ id: first.id, name: 'Ada' }],
+        pagination: { page: 2, pageSize: 1, total: 2 },
+      });
+    }
+
+    const all = await request('GET', '/instructors?q=AdA', undefined, {});
+    expect(all.status).toBe(200);
+    expect(all.body.instructors.map((i: { id: string }) => i.id)).toEqual([second.id, first.id]);
+    expect(all.body.pagination.pageSize).toBe(20);
+    expect((await request('GET', '/instructors?pageSize=101', undefined, {})).status).toBe(400);
+
+    const openapi = (await request('GET', '/docs/json', undefined, {})).body;
+    expect(openapi.paths['/instructors'].get.security).toBeUndefined();
+    expect(
+      openapi.paths['/instructors'].get.responses['200'].content['application/json'].schema
+        .properties,
+    ).toHaveProperty('instructors');
+  });
+
   it('validates uploads and assignment ownership, makes attached images public, and retains detached files', async () => {
     const input = await upload();
     for (const url of ['/files/uploads', '/files/uploads/complete'])

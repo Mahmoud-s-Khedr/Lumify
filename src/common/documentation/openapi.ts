@@ -701,6 +701,9 @@ const operationResponses: Record<string, Record<string, Response>> = {
   'POST /admin/rounds/:id/cancel': {
     200: response('Round cancelled.', wrapped('round', ref('Round'))),
   },
+  'GET /instructors': {
+    200: response('Public instructor profiles.', paginated('instructors', ref('Instructor'))),
+  },
   'POST /admin/instructors': {
     201: response('Instructor created.', wrapped('instructor', ref('Instructor'))),
   },
@@ -867,6 +870,7 @@ const publicOperations = new Set([
   'POST /auth/reset-password',
   'POST /auth/verify-reset-code',
   'GET /payment-methods',
+  'GET /instructors',
   'GET /courses',
   'GET /courses/:id',
   'GET /courses/:courseId/reviews',

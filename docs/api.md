@@ -166,6 +166,7 @@ are optional and default to null. Markdown is stored unchanged for frontend rend
 
 | Method | Path | Access | Body / purpose |
 | --- | --- | --- | --- |
+| GET | `/instructors` | Public | Public paginated list of instructor profiles. Case-insensitive name search with `q?`; `page?` defaults to 1, `pageSize?` defaults to 20 (max 100). Return `{ instructors, pagination: { page, pageSize, total } }`, newest first, then descending ID. |
 | POST | `/admin/instructors` | Admin | Create `{ name, imageFileId?, descriptionMd? }`; return `201` with `{ instructor }`. |
 | GET | `/admin/instructors` | Admin | Case-insensitive name search with `q?`; `page?` defaults to 1, `pageSize?` defaults to 20 (max 100). Return `{ instructors, pagination: { page, pageSize, total } }`, newest first, then descending ID. |
 | GET | `/admin/instructors/:id` | Admin | Return `{ instructor }`, or `404 INSTRUCTOR_NOT_FOUND`. |

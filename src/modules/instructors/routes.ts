@@ -19,6 +19,28 @@ import {
 } from './service.js';
 
 export async function instructorRoutes(app: FastifyInstance): Promise<void> {
+  app.get(
+    '/instructors',
+    {
+      schema: {
+        tags: ['Instructors'],
+        summary: 'List instructor profiles publicly',
+        querystring: zodSchema(listInstructorsSchema),
+      },
+    },
+    async (request) => {
+      const query = parseRequest(listInstructorsSchema, request.query);
+      const result = await listInstructors({
+        ...query,
+        page: query.page ?? 1,
+        pageSize: query.pageSize ?? 20,
+      });
+      return {
+        instructors: result.instructors.map(publicInstructor),
+        pagination: result.pagination,
+      };
+    },
+  );
   app.post(
     '/admin/instructors',
     {
