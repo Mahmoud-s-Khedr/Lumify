@@ -1,150 +1,133 @@
-# Production deployment
+# Lumify production deployment
 
-The repository contains a production Compose stack, Nginx templates, health/readiness checks, and
-a PostgreSQL backup command. Actual deployment requires a VPS, DNS name, TLS certificate, and the
-external Resend/R2 credentials.
+Run one API container on 127.0.0.1:3001 behind host Nginx. The host runs PostgreSQL 16.
+Both api.lumifyacademy.com and lmy-api.mydevtest.website proxy directly to that container.
+Keep port 3000 free for InDeal. Run all commands from the Lumify repository as the deployment user.
 
-## 1. Prepare the host
+## Prepare the host
 
-Install Docker Engine with the Compose plugin, Nginx, Certbot, the Certbot Nginx integration, and
-`envsubst` (the `gettext-base` package on Debian/Ubuntu). Allow inbound TCP ports 22, 80, and 443
-only. PostgreSQL is intentionally not published by the production Compose stack, and the API is
-bound only to `127.0.0.1:3000` for host Nginx.
+Install Docker Compose v2 with support for --wait, PostgreSQL client tools matching the server,
+Nginx, Certbot and gettext-base. The scripts need noninteractive sudo for the specified postgres
+commands. Restrict PostgreSQL to trusted clients at the network and pg_hba.conf layers. Allow
+the Lumify Docker subnet to reach the host gateway on TCP 5432 for the Lumify roles and
+database only. Check rule ordering against any broad existing Docker rules. Preserve the InDeal
+connections. Check provider firewall rules before exposing any services.
 
-Clone the repository into a directory owned by the deployment user. Create the production
-environment file and restrict its permissions:
-
-```bash
-cp .env.production.example .env.production
-chmod 600 .env.production
-```
-
-Replace every placeholder. Use different random JWT secrets, a long random PostgreSQL password,
-the URL-encoded version of that password in `DATABASE_URL`, the exact frontend origin in
-`CORS_ORIGIN`, and production Resend/R2 credentials. Keep the R2 bucket private and configure its
-CORS policy for the frontend's direct signed uploads.
-
-Validate the resolved Compose configuration before starting it:
+The production bridge is an external network named lumify-prod_default. Keep the existing
+network when updating. For a fresh host, verify the subnet is free and create it once.
 
 ```bash
-docker compose --env-file .env.production -f docker-compose.production.yml config
-docker compose --env-file .env.production -f docker-compose.production.yml up -d --build
-docker compose --env-file .env.production -f docker-compose.production.yml ps
-curl --fail http://127.0.0.1:3000/ready
+docker network create --subnet 172.20.0.0/16 lumify-prod_default
 ```
 
-Deploy migration `20261128000000_instructors_course_types` before starting the updated application.
-It adds instructor profiles/assignments and defaults all existing course types to `COURSE`.
-For a manual rollout, run `npm run prisma:deploy` with the target `DATABASE_URL`, then start
-the updated application. The API container applies committed Prisma migrations before starting. A failed readiness check
-means either the API process or its PostgreSQL connection is unavailable.
+On the current VPS, PostgreSQL accepts lumify_app and lumify_migrator TCP connections only to
+lumify_prod from 172.20.0.0/16. A database restore drill runs locally through the postgres socket.
+To start an isolated API against lumify_rehearsal, temporarily authorize only those roles and the
+same bridge for that database, reload PostgreSQL and remove the temporary access after testing.
+Install the en_US.utf8 locale before restoring the current archive.
 
-## 2. Configure DNS and HTTPS
+Create two login roles using a PostgreSQL administrator. Set distinct random passwords with
+psql's interactive password prompt. Keep the same JWT keys and R2 credentials when migrating.
 
-Point the API DNS record at the VPS. Replace every `api.example.com` occurrence in
-`deploy/nginx/lumify.bootstrap.conf` and `deploy/nginx/lumify.conf.template` with the real hostname.
+```sql
+CREATE ROLE lumify_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+CREATE ROLE lumify_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+\password lumify_migrator
+\password lumify_app
+```
 
-Install the HTTP bootstrap configuration first so Certbot can complete its challenge:
+Create .env.production from .env.production.example and .env.migrate containing only DATABASE_URL
+for lumify_migrator. Use host.docker.internal, database lumify_prod and URL-encoded passwords in both.
+Set file permissions to 600. The migrator owns the schema. The running API receives only the app role.
+For a new empty installation create lumify_prod with owner lumify_migrator. For a transfer use the
+restore procedure below on an absent target. Check the exact allowed frontend origins in CORS_ORIGIN
+and the private R2 bucket's separate CORS policy. Use a same-origin local development proxy for refresh
+cookie tests from localhost. SameSite=Lax cookies are scoped to each API hostname and cross-site
+requests from localhost may omit them. Keep existing clients on their original API hostname.
+
+## Move the existing database
+
+Rehearse with a fresh archive and an unused lumify_rehearsal database first. The restore command
+creates a database and refuses to overwrite one. Check counts, sequences, migration history and
+readiness with temporary credentials pointing to the rehearsal target. Disable outgoing mail,
+admin bootstrap and scheduled jobs during rehearsal. Never run the automated test suite on live data.
+
+Build the API before the maintenance window. Stop all old Lumify writers before the final dump.
+Keep the old database and volume intact.
 
 ```bash
-sudo cp deploy/nginx/lumify.bootstrap.conf /etc/nginx/sites-available/lumify
-sudo ln -s /etc/nginx/sites-available/lumify /etc/nginx/sites-enabled/lumify
-sudo nginx -t
-sudo systemctl reload nginx
-sudo certbot certonly --nginx -d api.example.com
+set -euo pipefail
+umask 077
+mkdir -p "$HOME/lumify-backups"
+archive="$HOME/lumify-backups/cutover-$(date -u +%Y%m%dT%H%M%SZ).dump"
+docker exec lumify-db-1 sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > "$archive"
+./deploy/restore-postgres.sh "$archive" lumify_prod
 ```
 
-Then render the HTTPS configuration using the Nginx rate-limit values in `.env.production`, install
-it, verify it, and reload Nginx:
+Compare the source and target again. Keep writes paused until the new instance passes local
+checks. Before accepting new writes, a failed migration can be rolled back by stopping the new
+API and restarting the original API against its untouched database. After accepting writes,
+reconcile new data before switching databases. Never start both stacks on the same host port.
+
+## TLS and routing
+
+For a new primary domain, enable deploy/nginx/lumify.bootstrap.conf alongside the existing
+legacy site. Create /var/www/lumify-acme, test Nginx and reload. Obtain the primary certificate
+with Certbot. Preserve the existing legacy certificate and renewal configuration.
 
 ```bash
-./deploy/render-nginx-config.sh .env.production | sudo tee /etc/nginx/sites-available/lumify >/dev/null
-sudo nginx -t
-sudo systemctl reload nginx
-curl --fail https://api.example.com/ready
+sudo certbot certonly --webroot -w /var/www/lumify-acme -d api.lumifyacademy.com
 ```
 
-The production template terminates TLS, redirects HTTP, forwards the trusted proxy headers,
-limits request bursts, and caps proxied request bodies. `NGINX_RATE_LIMIT` accepts Nginx values
-such as `20r/s` or `1200r/m`; `NGINX_RATE_LIMIT_BURST` is the immediate per-IP burst allowance.
-The renderer sets Nginx's rate-limit response to `429`. After changing either value, render and
-reload Nginx again. Uploaded assets do not pass through Nginx;
-clients upload them directly to R2 with short-lived signed URLs.
-
-It forwards WebSocket upgrade headers and uses a one-hour read timeout for Socket.IO communities.
-This release supports one API instance. Before horizontally scaling, add a Socket.IO Redis adapter
-or equivalent shared pub/sub so room events are delivered across API instances.
-
-## 3. Configure backups
-
-Choose a backup directory outside the repository, run one backup, and verify the resulting gzip
-archive:
+Back up the original site outside sites-enabled. Replace its configuration with the combined
+site and disable the temporary bootstrap site. Keep only one active definition of each hostname.
 
 ```bash
-BACKUP_DIR=/var/backups/lumify ./deploy/backup-postgres.sh
-gzip --test /var/backups/lumify/lumify-*.sql.gz
+set -eo pipefail
+./deploy/render-nginx-config.sh .env.production lumify-proxy | sudo tee /etc/nginx/snippets/lumify-proxy.conf >/dev/null
+./deploy/render-nginx-config.sh .env.production | sudo tee /etc/nginx/sites-available/lmy-api >/dev/null
+sudo nginx -t && sudo systemctl reload nginx
 ```
 
-The script creates a private compressed `pg_dump` and removes matching backups older than 14 days.
-Override this with `BACKUP_RETENTION_DAYS`. Schedule it with the deployment user's cron, for
-example at 02:15 UTC:
+Ensure Nginx reloads after successful certificate renewal. Both names must pass TLS validation.
+The named upstream runs one instance. Before adding replicas implement shared Socket.IO event
+delivery and sticky routing for HTTP polling.
 
-```cron
-15 2 * * * cd /srv/lumify && BACKUP_DIR=/var/backups/lumify ./deploy/backup-postgres.sh >> /var/log/lumify-backup.log 2>&1
-```
-
-Copy backups to separate storage; a backup on the same VPS does not protect against disk or host
-loss. Test restoration regularly in a disposable database:
-
-```bash
-gzip --decompress --stdout /var/backups/lumify/lumify-TIMESTAMP.sql.gz \
-  | docker compose --env-file .env.production -f docker-compose.production.yml exec -T db \
-      sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"'
-```
-
-The example dump contains `--clean`, so restoration replaces objects in its target database. Use a
-disposable database for routine restore drills and take a fresh backup before any production
-restore.
-
-## 4. Redeploy and rollback
-
-For a normal redeploy:
+## Deploy and verify
 
 ```bash
 git pull --ff-only
-docker compose --env-file .env.production -f docker-compose.production.yml up -d --build
-docker compose --env-file .env.production -f docker-compose.production.yml ps
-curl --fail https://api.example.com/ready
+./scripts/deploy-production.sh
 ```
 
-Before database-changing releases, take a backup. Application rollback means checking out the
-previous known-good revision and rebuilding; database migrations need an explicit forward repair
-or a tested backup restore because Prisma production migrations are not automatically reversed.
+The script builds the image, backs up lumify_prod, applies migrations once, grants runtime
+permissions, starts the API and checks both HTTPS endpoints. For initial provisioning complete
+the TLS and database steps first. The dedicated Compose project is lumify-prod.
+Inspect failures with docker compose -f docker-compose.production.yml logs --tail 100 api.
+To retest without deploying run ./scripts/smoke-production.sh. Check login, file uploads,
+private downloads, booking access and real-time messaging with designated test accounts.
 
-## Certificate issuance job
+For a compatible application rollback after a redeploy, use the saved previous image.
 
-Set `CERTIFICATE_JOB_SECRET` to a distinct random value (at least 32 characters) and
-`PUBLIC_BACKEND_URL` to the public API origin. It anchors public verification URLs in certificate
-QR codes and absolute API download URLs. After deploying, an administrator must upload, inspect, and activate
-a fillable PDF through the certificate-template endpoints before certificates can be issued.
+```bash
+LUMIFY_TAG=previous docker compose --env-file /dev/null -f docker-compose.production.yml up -d --no-build --wait api
+./scripts/smoke-production.sh
+```
 
-Run the protected issuance endpoint once a day after midnight UTC from the VPS. Keep the secret in
-the protected production environment file rather than putting it literally in the crontab:
+This preserves the migrated schema. For incompatible migrations plan a forward repair or a
+verified restore with write reconciliation before deploying.
+
+## Backups and scheduled jobs
+
+Run ./deploy/backup-postgres.sh daily as the deployment user. It reads back the custom-format
+archive and retains local scheduled backups for 14 days. Copy encrypted backups off the server
+to an approved destination and rehearse restores periodically. The database archive contains R2
+references only. Protect the objects separately.
+
+After confirming the active PDF template and production recipients, schedule the issuance script
+once per day. It can generate certificates and send email. Example crontab for a UTC host:
 
 ```cron
-5 0 * * * cd /srv/lumify && set -a && . ./.env.production && set +a && curl --fail --silent --show-error -X POST -H "x-certificate-job-secret: $CERTIFICATE_JOB_SECRET" "$PUBLIC_BACKEND_URL/internal/jobs/certificates/issue" >> /var/log/lumify-certificates.log 2>&1
+15 2 * * * cd "$HOME/Lumify" && ./deploy/backup-postgres.sh
+5 0 * * * cd "$HOME/Lumify" && ./scripts/issue-certificates.sh
 ```
-
-The job only creates a certificate for confirmed bookings whose round end date is before the
-current UTC day. It is safe to repeat and also retries certificate email delivery without changing
-the immutable generated PDF.
-
-## 5. Production verification
-
-After deployment, verify registration email delivery, OTP/reset flows, R2 upload and authorized
-download, admin bootstrap/login, manual-payment receipt access, approval, protected course access,
-cancellation completion, Swagger, and both `/health` and `/ready`. Also confirm that PostgreSQL is
-not reachable from the public network and that an unconfirmed student cannot retrieve private
-files, join links, materials, or recordings. Upload and inspect the certificate template, activate
-it, invoke the issuance job with its secret, and verify both the student download and public QR
-verification response before relying on the production cron.

@@ -1,51 +1,54 @@
+name: lumify-prod
+
+x-runtime: &runtime
+  image: lumify-production:${LUMIFY_TAG:-current}
+  extra_hosts:
+    - host.docker.internal:host-gateway
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
 services:
   api:
+    <<: *runtime
     build:
       context: .
       target: production
-    env_file: ${ENV_FILE:-.env.production}
+    env_file: ${LUMIFY_ENV_FILE:-.env.production}
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 3000
       TRUST_PROXY: 'true'
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      EXPOSE_OTP_IN_RESPONSE: 'false'
+    command: ["node", "dist/app/server.js"]
     ports:
-      - '127.0.0.1:3000:3000'
-    depends_on:
-      db:
-        condition: service_healthy
+      - '127.0.0.1:${LUMIFY_PORT:-3001}:3000'
     healthcheck:
-      test: ['CMD', 'wget', '--quiet', '--tries=1', '--spider', 'http://127.0.0.1:3000/ready']
-      interval: 15s
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/ready').then(r=>process.exit(r.ok?0:1))"]
+      interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 20s
-    init: true
-    read_only: true
-    tmpfs:
-      - /tmp
-    security_opt:
-      - no-new-privileges:true
-    restart: unless-stopped
-
-  db:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-lumify}
-      POSTGRES_USER: ${POSTGRES_USER:-lumify}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    security_opt:
-      - no-new-privileges:true
+      start_period: 15s
     restart: unless-stopped
     stop_grace_period: 30s
 
-volumes:
-  postgres_data:
+  migrate:
+    <<: *runtime
+    profiles: [ops]
+    env_file: ${LUMIFY_MIGRATION_FILE:-.env.migrate}
+    command: ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
+
+# Keep the subnet authorized by host PostgreSQL across Compose down/up cycles.
+networks:
+  default:
+    external: true
+    name: ${LUMIFY_NETWORK:-lumify-prod_default}

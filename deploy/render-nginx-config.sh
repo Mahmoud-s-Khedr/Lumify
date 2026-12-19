@@ -58,4 +58,4 @@ case "$NGINX_RATE_LIMIT_BURST" in
 esac
 
 export NGINX_RATE_LIMIT NGINX_RATE_LIMIT_BURST
-envsubst '${NGINX_RATE_LIMIT} ${NGINX_RATE_LIMIT_BURST}' < deploy/nginx/lumify.conf.template
+envsubst '${NGINX_RATE_LIMIT} ${NGINX_RATE_LIMIT_BURST}' < "deploy/nginx/${2:-lumify}.conf.template"
