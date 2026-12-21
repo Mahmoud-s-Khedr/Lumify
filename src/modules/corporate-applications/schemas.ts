@@ -6,11 +6,12 @@ export const applicationInput = z
   .object({
     name: field,
     companyName: field,
-    email: field.email(),
-    country: field,
+    email: field.email().optional(),
+    country: field.optional(),
+    track: field.optional(),
     phone: field.max(50),
-    description: field.max(10000),
-    referenceFileId: id,
+    description: field.max(10000).optional(),
+    referenceFileId: id.optional(),
   })
   .strict();
 export const applicationUpdate = z.object({ status: z.enum(['PENDING', 'RESOLVED']) });

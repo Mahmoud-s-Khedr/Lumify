@@ -475,12 +475,13 @@ model CorporateApplication {
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
   name String
   companyName String @map("company_name")
-  email String
-  country String
+  email String?
+  country String?
+  track String?
   phone String
-  description String
-  referenceFileId BigInt @unique @map("reference_file_id")
-  referenceFile File @relation(fields: [referenceFileId], references: [id])
+  description String?
+  referenceFileId BigInt? @unique @map("reference_file_id")
+  referenceFile File? @relation(fields: [referenceFileId], references: [id], onDelete: Restrict)
   status ApplicationStatus @default(PENDING)
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")

@@ -57,7 +57,11 @@ For corporate or archived courses, `GET /courses/:id`, `GET /courses/:courseId/r
 
 ### Submit a general application
 
-Open to both guests and signed-in users. There is no course or round selector. Collect one nonempty reference file up to 20 MiB. Accept JPEG, PNG, GIF, WebP, PDF, TXT, DOC/DOCX, XLS/XLSX or PPT/PPTX using the [allowed MIME types](#files). The original filename must be 1–255 characters after trimming. Use the same auth state (guest or signed-in bearer token) for the upload and the submission.
+Only `name`, `companyName` and `phone` are required. Omit unused `email`, `country`, `track` (up to 255 characters), `description` and `referenceFileId` fields. Without an attachment, skip the upload steps and submit directly to `POST /corporate-applications`. Missing optional fields return as `null`, including `referenceFile` when absent.
+
+Admin list, detail and status responses include a temporary signed `referenceFile.downloadUrl` when a file exists. Use it directly without an Authorization header. Preview image MIME types and offer downloads for other files. Keep the URL private and refresh the application to renew an expired link.
+
+Open to both guests and signed-in users. There is no course or round selector. Allow one optional nonempty reference file up to 20 MiB. Accept JPEG, PNG, GIF, WebP, PDF, TXT, DOC/DOCX, XLS/XLSX or PPT/PPTX using the [allowed MIME types](#files). The original filename must be 1–255 characters after trimming. Use the same auth state (guest or signed-in bearer token) for the upload and the submission.
 
 1. `POST /files/uploads` with the metadata below. The `201` body contains `storageKey`, `uploadUrl`, `expiresInSeconds` and `maxSizeBytes`.
 2. `PUT` the raw file bytes to `uploadUrl` using the exact MIME type as `Content-Type`. Omit the API bearer token and multipart wrapper. Check the upload succeeded.
@@ -82,6 +86,7 @@ The submission accepts exactly these seven required fields. Trim text and reject
   "country": "Egypt",
   "phone": "+201000000000",
   "description": "Training for twelve engineers",
+  "track": "Data analytics",
   "referenceFileId": "42"
 }
 ```
@@ -415,12 +420,13 @@ export interface CorporateApplication {
   userId: string | null;
   name: string;
   companyName: string;
-  email: string;
-  country: string;
+  email: string | null;
+  country: string | null;
+  track: string | null;
   phone: string;
-  description: string;
-  referenceFileId: string;
-  referenceFile: PublicFile;
+  description: string | null;
+  referenceFileId: string | null;
+  referenceFile: PublicFile | null;
   status: 'PENDING' | 'RESOLVED';
   createdAt: string;
   updatedAt: string;

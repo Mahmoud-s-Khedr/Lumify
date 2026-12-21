@@ -77,6 +77,43 @@ describe('Backend scope', () => {
     expect((await request(student, `/rounds/${r.id}/bookings`, 'POST')).status).toBe(409);
   });
 
+  it('accepts minimal applications and persists an optional track without a file', async () => {
+    const path = '/corporate-applications';
+    const form = { name: 'Guest', companyName: 'Example', phone: '123' };
+    const submit = (data: object) => api(path, { method: 'POST', body: JSON.stringify(data) });
+    for (const key of Object.keys(form)) {
+      expect((await submit({ ...form, [key]: undefined })).status).toBe(400);
+    }
+    expect((await submit({ ...form, email: 'invalid' })).status).toBe(400);
+    const guest = await submit(form);
+    expect(guest.status).toBe(201);
+    expect(guest.body).toMatchObject({
+      application: {
+        ...form,
+        userId: null,
+        email: null,
+        country: null,
+        track: null,
+        description: null,
+        referenceFileId: null,
+        referenceFile: null,
+      },
+    });
+    const tracked = await request(student, path, 'POST', { ...form, track: ' Analytics ' });
+    expect(tracked.status).toBe(201);
+    const queue = '/admin' + path;
+    expect((await request(admin, queue)).body).toMatchObject({
+      applications: [
+        { track: 'Analytics', referenceFile: null },
+        { track: null, referenceFile: null },
+      ],
+    });
+    const detail = queue + '/' + (tracked.body as { application: { id: string } }).application.id;
+    expect((await request(admin, detail, 'PATCH', { status: 'RESOLVED' })).body).toMatchObject({
+      application: { track: 'Analytics', referenceFile: null, status: 'RESOLVED' },
+    });
+  });
+
   it('accepts an owned private corporate reference and supports admin resolution', async () => {
     const file = {
       kind: 'CORPORATE_REFERENCE',
@@ -114,7 +151,21 @@ describe('Backend scope', () => {
     const detail = queue + '/' + (created.body as { application: { id: string } }).application.id;
     expect((await request(student, queue)).status).toBe(403);
     expect((await request(student, detail, 'PATCH', { status: 'RESOLVED' })).status).toBe(403);
-    expect((await request(admin, detail)).body).toEqual(created.body);
+    expect(created.body).toMatchObject({
+      application: {
+        referenceFile: {
+          downloadUrl: expect.stringContaining('/files/' + referenceFileId + '/download'),
+        },
+      },
+    });
+    expect((await request(admin, detail)).body).toMatchObject({
+      application: {
+        ...form,
+        referenceFile: {
+          downloadUrl: expect.stringMatching(/^memory:\/\/download\/corporate-references\//),
+        },
+      },
+    });
     expect((await request(admin, detail, 'PATCH', { status: 'RESOLVED' })).body).toMatchObject({
       application: { status: 'RESOLVED' },
     });
@@ -165,18 +216,44 @@ describe('Backend scope', () => {
     );
     expect((await guest(`/files/${referenceFileId}/download`)).status).toBe(401);
     expect((await request(student, `/files/${referenceFileId}/download`)).status).toBe(403);
-    expect((await request(admin, `/files/${referenceFileId}/download`)).status).toBe(302);
+    const download = await api(`/files/${referenceFileId}/download`, {
+      headers: admin.headers,
+      redirect: 'manual',
+    });
+    expect(download.status).toBe(302);
+    expect(download.headers.get('location')).toBe('memory://download/' + storageKey);
     const created = await guest(path, 'POST', form);
     expect(created.status).toBe(201);
     expect(created.body).toMatchObject({
       application: { ...form, status: 'PENDING', userId: null },
     });
     expect((await guest(path, 'POST', form)).status).toBe(409);
+    expect((await request(admin, '/admin' + path)).body).toMatchObject({
+      applications: [{ referenceFile: { downloadUrl: 'memory://download/' + storageKey } }],
+    });
     const detail =
       '/admin' + path + '/' + (created.body as { application: { id: string } }).application.id;
-    expect((await request(admin, detail)).body).toEqual(created.body);
+    expect(created.body).toMatchObject({
+      application: {
+        referenceFile: {
+          downloadUrl: expect.stringContaining('/files/' + referenceFileId + '/download'),
+        },
+      },
+    });
+    expect((await request(admin, detail)).body).toMatchObject({
+      application: {
+        ...form,
+        referenceFile: {
+          downloadUrl: expect.stringMatching(/^memory:\/\/download\/corporate-references\//),
+        },
+      },
+    });
     expect((await request(admin, detail, 'PATCH', { status: 'RESOLVED' })).body).toMatchObject({
-      application: { status: 'RESOLVED', userId: null },
+      application: {
+        status: 'RESOLVED',
+        userId: null,
+        referenceFile: { downloadUrl: 'memory://download/' + storageKey },
+      },
     });
   });
 
@@ -307,6 +384,14 @@ describe('Backend scope', () => {
         courseImages: { create: { courseId } },
       },
     });
+    const expected = { images: [{ downloadUrl: 'memory://download/course-images/private' }] };
+    expect((await request(admin, '/courses?type=CORPORATE_TRAINING')).body).toMatchObject({
+      courses: [expected],
+    });
+    expect((await request(admin, '/courses/' + courseId)).body).toMatchObject({ course: expected });
+    expect((await api('/files/' + image.id + '/download', { redirect: 'manual' })).status).toBe(
+      401,
+    );
     const download = (user: Account) =>
       api(`/files/${image.id}/download`, { headers: user.headers, redirect: 'manual' });
     await request(admin, access(r.id), 'POST');

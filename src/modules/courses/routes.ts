@@ -56,8 +56,10 @@ export async function courseRoutes(app: FastifyInstance): Promise<void> {
         pageSize: query.pageSize ?? 20,
       });
       return {
-        courses: result.courses.map((course) =>
-          publicCourse(course, result.ratings.get(course.id), admin),
+        courses: await Promise.all(
+          result.courses.map((course) =>
+            publicCourse(course, result.ratings.get(course.id), admin),
+          ),
         ),
         pagination: { page: result.page, pageSize: result.pageSize, total: result.total },
       };
@@ -83,7 +85,7 @@ export async function courseRoutes(app: FastifyInstance): Promise<void> {
       );
       const ratings = await findCourseRatings([course.id]);
       return {
-        course: publicCourse(course, ratings.get(course.id), admin),
+        course: await publicCourse(course, ratings.get(course.id), admin),
       };
     },
   );
@@ -101,7 +103,7 @@ export async function courseRoutes(app: FastifyInstance): Promise<void> {
       const identity = await requireAdmin(request);
       const body = parseRequest(createCourseSchema, request.body);
       const course = await createCourse(body, BigInt(identity.sub));
-      return reply.code(201).send({ course: publicCourse(course, undefined, true) });
+      return reply.code(201).send({ course: await publicCourse(course, undefined, true) });
     },
   );
 
@@ -120,7 +122,7 @@ export async function courseRoutes(app: FastifyInstance): Promise<void> {
       const params = parseRequest(courseParamsSchema, request.params);
       const body = parseRequest(updateCourseSchema, request.body);
       const course = await updateCourse(BigInt(params.id), body, BigInt(identity.sub));
-      return { course: publicCourse(course, undefined, true) };
+      return { course: await publicCourse(course, undefined, true) };
     },
   );
 

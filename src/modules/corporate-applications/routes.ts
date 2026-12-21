@@ -17,7 +17,7 @@ export async function corporateRoutes(app: FastifyInstance) {
     {
       schema: {
         tags,
-        summary: 'Apply for general corporate training with a CORPORATE_REFERENCE upload',
+        summary: 'Apply for general corporate training with an optional CORPORATE_REFERENCE upload',
         body: zodSchema(applicationInput),
       },
     },

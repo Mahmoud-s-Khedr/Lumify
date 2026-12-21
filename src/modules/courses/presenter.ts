@@ -1,8 +1,9 @@
+import { createFileDownloadUrl } from '../files/service.js';
 import { publicInstructor } from '../instructors/presenter.js';
 import { publicFile } from '../files/presenter.js';
 import type { CourseRating, CourseWithImages } from './service.js';
 
-export function publicCourse(
+export async function publicCourse(
   course: CourseWithImages,
   rating: CourseRating = { averageRating: null, reviewCount: 0 },
   includeCorporate = false,
@@ -26,8 +27,15 @@ export function publicCourse(
     updatedAt: course.updatedAt.toISOString(),
     averageRating: rating.averageRating,
     reviewCount: rating.reviewCount,
-    images: course.images
-      .sort((left, right) => (left.sortOrder ?? 0) - (right.sortOrder ?? 0))
-      .map((image) => publicFile(image.file)),
+    images: await Promise.all(
+      [...course.images]
+        .sort((left, right) => (left.sortOrder ?? 0) - (right.sortOrder ?? 0))
+        .map(async ({ file }) => {
+          const result = publicFile(file);
+          if (includeCorporate && course.type === 'CORPORATE_TRAINING')
+            result.downloadUrl = await createFileDownloadUrl(file.storageKey);
+          return result;
+        }),
+    ),
   };
 }

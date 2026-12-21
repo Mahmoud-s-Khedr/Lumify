@@ -2,17 +2,27 @@ import { Prisma } from '@prisma/client';
 import type { z } from 'zod';
 import { AppError } from '../../common/errors/app-error.js';
 import { prisma } from '../../infrastructure/database/prisma.js';
+import { createFileDownloadUrl } from '../files/service.js';
 import { publicFile } from '../files/presenter.js';
 import type { applicationInput, applicationQuery, applicationUpdate } from './schemas.js';
 
 const include = { referenceFile: true };
-function present(row: Prisma.CorporateApplicationGetPayload<{ include: typeof include }>) {
+type Application = Prisma.CorporateApplicationGetPayload<{ include: typeof include }>;
+async function presentForAdmin(row: Application) {
+  const result = present(row);
+  if (row.referenceFile && result.referenceFile) {
+    result.referenceFile.downloadUrl = await createFileDownloadUrl(row.referenceFile.storageKey);
+  }
+  return result;
+}
+
+function present(row: Application) {
   return {
     ...row,
     id: String(row.id),
     userId: row.userId === null ? null : String(row.userId),
-    referenceFileId: String(row.referenceFileId),
-    referenceFile: publicFile(row.referenceFile),
+    referenceFileId: row.referenceFileId?.toString() ?? null,
+    referenceFile: row.referenceFile ? publicFile(row.referenceFile) : null,
   };
 }
 
@@ -20,20 +30,22 @@ export async function submitApplication(
   userId: bigint | null,
   input: z.infer<typeof applicationInput>,
 ) {
-  const referenceFileId = BigInt(input.referenceFileId);
-  const file = await prisma.file.findFirst({
-    where: {
-      id: referenceFileId,
-      uploadedById: userId,
-      storageKey: { startsWith: 'corporate-references/' },
-    },
-  });
-  if (!file)
-    throw new AppError(
-      400,
-      'Upload your own corporate reference file first.',
-      'INVALID_REFERENCE_FILE',
-    );
+  const referenceFileId = input.referenceFileId ? BigInt(input.referenceFileId) : null;
+  if (referenceFileId !== null) {
+    const file = await prisma.file.findFirst({
+      where: {
+        id: referenceFileId,
+        uploadedById: userId,
+        storageKey: { startsWith: 'corporate-references/' },
+      },
+    });
+    if (!file)
+      throw new AppError(
+        400,
+        'Upload your own corporate reference file first.',
+        'INVALID_REFERENCE_FILE',
+      );
+  }
   try {
     return present(
       await prisma.corporateApplication.create({
@@ -64,13 +76,16 @@ export async function listApplications({
     }),
     prisma.corporateApplication.count({ where }),
   ]);
-  return { applications: rows.map(present), pagination: { page, pageSize, total } };
+  return {
+    applications: await Promise.all(rows.map(presentForAdmin)),
+    pagination: { page, pageSize, total },
+  };
 }
 
 export async function getApplication(id: bigint, update?: z.infer<typeof applicationUpdate>) {
   const row = await prisma.corporateApplication.findUnique({ where: { id }, include });
   if (!row) throw new AppError(404, 'Application was not found.', 'APPLICATION_NOT_FOUND');
-  return present(
+  return presentForAdmin(
     update
       ? await prisma.corporateApplication.update({ where: { id }, data: update, include })
       : row,

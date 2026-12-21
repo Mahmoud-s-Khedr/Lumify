@@ -60,7 +60,11 @@ representations are `GET /docs/json` and `GET /docs/yaml`.
 
 ## Corporate applications
 
-Applications are general. No course or round ID is needed. Both guests and signed-in users can apply. Use the existing two-step upload process with `kind: "CORPORATE_REFERENCE"` and the same formats as community attachments, up to 20 MiB. Each file must match the applicant's auth state (uploaded by the same user, or uploaded anonymously for guests) and can be submitted once. Only the uploader (when signed in) and admins may download it.
+Only `name`, `companyName` and `phone` are required. Omit unused `email`, `country`, `track` (up to 255 characters), `description` and `referenceFileId` fields. Without an attachment, skip the upload steps and submit directly to `POST /corporate-applications`. Missing optional fields return as `null`, including `referenceFile` when absent.
+
+Admin list, detail and status responses include a temporary signed `referenceFile.downloadUrl` when a file exists. Use it directly without an Authorization header. Preview image MIME types and offer downloads for other files. Keep the URL private and refresh the application to renew an expired link.
+
+Applications are general. No course or round ID is needed. Both guests and signed-in users can apply. For an optional attachment, use the existing two-step upload process with `kind: "CORPORATE_REFERENCE"` and the same formats as community attachments, up to 20 MiB. Each file must match the applicant's auth state (uploaded by the same user, or uploaded anonymously for guests) and can be submitted once. Only the uploader (when signed in) and admins may download it.
 
 | Method | Path | Access | Contract |
 | --- | --- | --- | --- |
@@ -77,6 +81,7 @@ Applications are general. No course or round ID is needed. Both guests and signe
   "country": "Egypt",
   "phone": "+201000000000",
   "description": "Training for twelve engineers",
+  "track": "Data analytics",
   "referenceFileId": "42"
 }
 ```
@@ -181,6 +186,8 @@ anonymous download. Replacing/clearing an image or deleting a profile detaches i
 the file or stored object; detached images follow existing authenticated file-access rules.
 
 ## Courses
+
+Admin course responses include temporary signed `images[].downloadUrl` links for corporate training. Load them directly without an API token and refresh the course when they expire.
 
 | Method | Path | Access | Body / purpose |
 | --- | --- | --- | --- |
